@@ -9,6 +9,9 @@
 
 set -euo pipefail
 
+# Uncomment and change this to override the default of two queued or running worker jobs.
+# export UTIL_PIPELINES_MAX_JOBS=2
+
 # Adjust module names for your cluster.
 module load Java/17.0.6
 module load singularity/3.8.0

@@ -48,6 +48,8 @@ sbatch util_pipelines/examples/sv-call.slurm.sh samples.csv results/sv-call
 
 Set `UTIL_PIPELINES_DIR` for a checkout elsewhere or `NXF_WORK` to change the work directory. The first two script arguments set the input CSV and output directory. Add Nextflow options after them, such as `-c site.config` or `--merge false`. Use `sbatch --partition` to override the controller partition. Set `process.queue` in a site config to override the worker queue.
 
+Slurm runs allow two worker jobs per run by default, counting both queued and running jobs. Set `UTIL_PIPELINES_MAX_JOBS` in the launch script or before `sbatch` to change the limit. [Nextflow executor settings](https://docs.seqera.io/nextflow/executor#configuring-executors)
+
 For a short-read CSV without technology columns, set `--technology shortread`. Use a separate run with the matching `--fasta` when short-read and HiFi BAMs use different references.
 
 ```bash
