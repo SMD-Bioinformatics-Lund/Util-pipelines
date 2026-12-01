@@ -28,13 +28,13 @@ Pass `-c custom.config` when you need overrides. For example, put `params.fasta 
 
 ## Singularity image cache
 
-The `singularity` profile uses automatic mounts and stores Nextflow images in `data/singularity` under the launch directory. Use a directory that the launch host and all compute nodes can access. Set `NXF_SINGULARITY_CACHEDIR` or specify `singularity.cacheDir` in a site config to use another directory. [Nextflow Singularity settings](https://docs.seqera.io/nextflow/container/singularity)
+The `singularity` profile uses automatic mounts and defaults to `/fs2/jakob/containers` for Nextflow images. Set `NXF_SINGULARITY_CACHEDIR` or specify `singularity.cacheDir` in a site config to use another directory shared by the launch host and compute nodes. [Shared config](conf/base.config) · [Nextflow Singularity settings](https://docs.seqera.io/nextflow/container/singularity)
 
 Check all module images from this checkout, then stage missing ones on a host with internet access. The check returns status 1 when images are missing.
 
 ```bash
-python3 util_pipelines/bin/singularity-cache.py --cache-dir /shared/singularity
-python3 util_pipelines/bin/singularity-cache.py --cache-dir /shared/singularity \
+python3 util_pipelines/bin/singularity-cache.py --cache-dir /fs2/jakob/containers
+python3 util_pipelines/bin/singularity-cache.py --cache-dir /fs2/jakob/containers \
     --pull-dir /scratch/singularity-stage
 ```
 

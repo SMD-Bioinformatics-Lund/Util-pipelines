@@ -57,8 +57,12 @@ def stage_images(images, cache_dir, pull_dir):
         work = Path(scratch)
         tmp = work / "tmp"
         tmp.mkdir()
-        env = dict(os.environ, SINGULARITY_CACHEDIR=str(work / "cache"), SINGULARITY_TMPDIR=str(tmp))
-        env.pop("SINGULARITY_PULLFOLDER", None)
+        env = os.environ.copy()
+        for prefix in ("SINGULARITY", "APPTAINER"):
+            env[f"{prefix}_CACHEDIR"] = str(work / "cache")
+            env[f"{prefix}_TMPDIR"] = str(tmp)
+            env.pop(f"{prefix}_PULLDIR", None)
+            env.pop(f"{prefix}_PULLFOLDER", None)
         for name, image in images.items():
             target = pull_dir / name
             if image_exists(cache_dir / name) or image_exists(target):
@@ -85,8 +89,8 @@ def stage_images(images, cache_dir, pull_dir):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache-dir", type=Path,
-                        default=Path(os.environ.get("NXF_SINGULARITY_CACHEDIR") or "data/singularity"),
-                        help="Existing Nextflow image cache. Defaults to NXF_SINGULARITY_CACHEDIR or data/singularity.")
+                        default=Path(os.environ.get("NXF_SINGULARITY_CACHEDIR") or "/fs2/jakob/containers"),
+                        help="Existing Nextflow image cache. Defaults to %(default)s.")
     parser.add_argument("--pull-dir", type=Path, help="Writable staging directory for missing images.")
     args = parser.parse_args()
     cache_dir = args.cache_dir.expanduser().resolve()
@@ -107,6 +111,7 @@ def main():
         if not cache_dir.exists():
             print("Cache directory is absent.")
         for name, image in names.items():
+            display_name = name
             if image_exists(cache_dir / name):
                 status = "cached"
             elif pull_dir and image_exists(pull_dir / name):
@@ -114,7 +119,8 @@ def main():
             else:
                 status = "missing"
                 pending[name] = image
-            print(f"{status:7} {name}")
+                display_name = f"{name} (docker://{image})"
+            print(f"{status:7} {display_name}")
         print(f"{len(pending)} of {len(names)} images still need pulling.", flush=True)
         if pending and pull_dir:
             return stage_images(pending, cache_dir, pull_dir)
