@@ -39,6 +39,15 @@ nextflow run pipelines/sv-call -profile slurm,singularity \
     --input samples.csv --outdir results/sv-call
 ```
 
+Submit Nextflow as a Slurm job from the project directory containing the `util_pipelines/` checkout. [Slurm launch script](../../examples/sv-call.slurm.sh)
+
+```bash
+mkdir -p slurm_logs
+sbatch util_pipelines/examples/sv-call.slurm.sh samples.csv results/sv-call
+```
+
+Set `UTIL_PIPELINES_DIR` for a checkout elsewhere or `NXF_WORK` to change the work directory. The first two script arguments set the input CSV and output directory. Add Nextflow options after them, such as `-c site.config` or `--merge false`. Use `sbatch --partition` for the controller partition and set the worker queue via `process.queue` in a site config when needed.
+
 The default Sawfish run uses breakpoint and read-depth evidence in one callset. Configure `cnv_excluded_regions` and the appropriate `cnv_expected_xy_cn` or `cnv_expected_xx_cn` BED for the samples in the CSV. Put expected copy number in BED column 5. Use `--sawfish_cnv false` for breakpoint-only Sawfish calling. [Sawfish user guide](https://github.com/PacificBiosciences/sawfish/blob/main/docs/user_guide.md)
 
 Both HiFi callers default to a 50 bp minimum SV size. Sniffles2 can use the optional `tandem_repeats` BED.

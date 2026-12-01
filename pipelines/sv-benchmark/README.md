@@ -23,6 +23,15 @@ nextflow run pipelines/sv-benchmark -profile slurm,singularity \
     --outdir results/sv-benchmark
 ```
 
+Submit from the project directory containing the `util_pipelines/` checkout. This example uses the calling output and the shared FASTA. [Slurm launch script](../../examples/sv-benchmark.slurm.sh)
+
+```bash
+mkdir -p slurm_logs
+sbatch util_pipelines/examples/sv-benchmark.slurm.sh \
+    results/sv-call/samplesheet.csv results/sv-benchmark \
+    --truth_vcf refs/HG002.GIAB.sv.vcf.gz --truth_bed refs/HG002.GIAB.sv.bed
+```
+
 For a targeted or partial-genome run, use `--regions assay.bed` to intersect the assayed territory with GIAB confident regions. The benchmark covers biallelic sequence-resolved insertions and deletions of 50–50,000 bp with an alternate genotype, PASS or unfiltered status, and a REF span inside that territory. Matching uses a 2 kb reference distance, 0.7 minimum sequence and size similarity, and Truvari's allele-count-aware mode. [Truvari bench](https://github.com/ACEnglish/truvari/wiki/bench)
 
 Add `--refine` to report additional POA-refined metrics for candidate regions that Truvari can harmonize.
