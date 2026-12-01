@@ -1,6 +1,6 @@
 import groovy.json.JsonSlurper
 
-include { paramsHelp; validateParameters } from 'plugin/nf-schema'
+include { paramsHelp; paramsSummaryLog; validateParameters } from 'plugin/nf-schema'
 include { inputPath; readSamplesheet; referenceFiles } from '../../subworkflows/local/inputs'
 include { ANNOTATION_PREPARE } from '../../modules/local/annotation_prepare/main'
 include { VEP_SV } from '../../modules/local/vep/main'
@@ -18,6 +18,7 @@ workflow {
         exit 0
     }
     validateParameters()
+    log.info paramsSummaryLog(workflow)
 
     def rows = readSamplesheet(params.input, file("${projectDir}/assets/schema_input.json"), 'vcf')
     def ref = referenceFiles(params.fasta)

@@ -25,10 +25,20 @@
             "format": "file-path",
             "exists": true
         },
+        "technology": {
+            "type": "string",
+            "description": "Sequencing technology for this run.",
+            "enum": ["hifi", "shortread"],
+            "default": "hifi"
+        },
         "callers": {
             "type": "string",
-            "description": "Comma-separated callers in merge priority order (sawfish, sniffles2).",
-            "default": "sawfish,sniffles2"
+            "description": "Caller list in merge priority order. HiFi defaults to sawfish,sniffles2. Short-read defaults to manta,tiddit and also supports gatk."
+        },
+        "merge": {
+            "type": "boolean",
+            "description": "Merge callsets when running multiple callers.",
+            "default": true
         },
         "min_sv_size": {
             "type": "integer",
@@ -51,8 +61,7 @@
         "tandem_repeats": {
             "type": "string",
             "description": "Optional tandem repeats BED for Sniffles2.",
-            "format": "file-path",
-            "exists": true
+            "format": "file-path"
         },
         "sawfish_cnv": {
             "type": "boolean",
@@ -62,20 +71,47 @@
         "cnv_expected_xx_cn": {
             "type": "string",
             "description": "Expected-copy-number BED for XX samples.",
-            "format": "file-path",
-            "exists": true
+            "format": "file-path"
         },
         "cnv_expected_xy_cn": {
             "type": "string",
             "description": "Expected-copy-number BED for XY samples.",
-            "format": "file-path",
-            "exists": true
+            "format": "file-path"
         },
         "cnv_excluded_regions": {
             "type": "string",
             "description": "BED of regions excluded from Sawfish CNV discovery.",
-            "format": "file-path",
-            "exists": true
+            "format": "file-path"
+        },
+        "gcnv_intervals": {
+            "type": "string",
+            "description": "Counting interval list compatible with the GATK models.",
+            "format": "file-path"
+        },
+        "gcnv_ploidy_model": {
+            "type": "string",
+            "description": "Extracted GATK germline contig ploidy model.",
+            "format": "directory-path"
+        },
+        "gcnv_model_shards": {
+            "type": "string",
+            "description": "Comma-separated paths to extracted GATK CASE-mode model shards."
+        },
+        "gcnv_sequence_dictionary": {
+            "type": "string",
+            "description": "Reference sequence dictionary for GATK.",
+            "format": "file-path"
+        },
+        "gcnv_allosomal_contigs": {
+            "type": "string",
+            "description": "Comma-separated allosomal contigs in the GATK models.",
+            "default": "chrX,chrY"
+        },
+        "gcnv_min_quality": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Mark CNV segments below this GATK QS value as LowSegmentQuality.",
+            "default": 0
         }
     },
     "required": [

@@ -13,7 +13,7 @@ def inputPath(value, Path base, String name, boolean directory = false) {
     path
 }
 
-def readSamplesheet(input, Path schema, String dataColumn) {
+def readSamplesheet(input, Path schema, String dataColumn, String memberColumn = null) {
     def sheet = inputPath(input, launchDir, '--input')
     // Keep identifiers such as 001 as text, exactly as they appear in BAM or VCF.
     def rows = sheet.splitCsv(quote: '"', strip: true)
@@ -44,11 +44,17 @@ def readSamplesheet(input, Path schema, String dataColumn) {
         }
 
         def id = row.label ?: row.sample
-        if (!labels.add(id)) {
-            error "Duplicate samplesheet label '${id}'. Set a unique label for each row."
+        def member = memberColumn ? row[memberColumn] : null
+        if (!labels.add(memberColumn ? [id, member] : id)) {
+            error memberColumn ? "Duplicate ${memberColumn} '${member}' for label '${id}'" :
+                   "Duplicate samplesheet label '${id}'. Set a unique label for each row."
         }
         def path = inputPath(row[dataColumn], sheet.parent, "${dataColumn} for ${id}")
-        tuple([id: id, sample: row.sample, sex: row.sex ?: '0'], path)
+        def meta = [id: id, sample: row.sample, sex: row.sex ?: '0']
+        if (memberColumn) {
+            meta[memberColumn] = member
+        }
+        tuple(meta, path)
     }
 }
 

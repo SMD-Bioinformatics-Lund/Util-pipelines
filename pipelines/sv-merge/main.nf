@@ -1,0 +1,68 @@
+include { paramsHelp; paramsSummaryLog; validateParameters } from 'plugin/nf-schema'
+include { readSamplesheet } from '../../subworkflows/local/inputs'
+include { SVDB_MERGE } from '../../modules/local/svdb_merge/main'
+include { VCF_SORT_INDEX as SORT_INPUT_VCF; VCF_SORT_INDEX as SORT_MERGED_VCF } from '../../modules/local/vcf_sort_index/main'
+
+workflow {
+    main:
+    if (params.help) {
+        log.info paramsHelp()
+        exit 0
+    }
+    validateParameters()
+    log.info paramsSummaryLog(workflow)
+
+    def supported = ['sawfish', 'sniffles2', 'manta', 'tiddit', 'gatk']
+    def priority = params.priority ? params.priority.split(',', -1)*.trim() : supported
+    if (!supported.containsAll(priority) || priority.size() != priority.toSet().size()) {
+        error '--priority requires a unique comma-separated list from sawfish,sniffles2,manta,tiddit,gatk'
+    }
+    def rows = readSamplesheet(params.input, file("${projectDir}/assets/schema_input.json"), 'vcf', 'caller')
+    def groups = rows.groupBy { meta, vcf -> meta.id }
+    def metadata = groups.collectEntries { id, entries ->
+        def samples = entries.collect { it[0].sample }.toSet()
+        def sexes = entries.collect { ['M': '1', 'F': '2'].get(it[0].sex, it[0].sex) }.toSet() - '0'
+        if (samples.size() != 1 || sexes.size() > 1) {
+            error "All rows for label '${id}' must describe the same sample"
+        }
+        def callers = entries.collect { it[0].caller }
+        def hifi = callers.intersect(['sawfish', 'sniffles2'])
+        if (callers.size() < 2 || (hifi && hifi.size() != callers.size())) {
+            error "Label '${id}' requires two or more callers from one technology"
+        }
+        if (!priority.containsAll(callers)) {
+            error "--priority does not include every caller for label '${id}'"
+        }
+        [(id): [id: id, sample: samples.first(), sex: sexes ? sexes.first() : '0',
+                callers: priority.findAll { it in callers }]]
+    }
+    SORT_INPUT_VCF(channel.fromList(rows).map { meta, vcf -> tuple(metadata[meta.id], meta.caller, vcf) })
+    grouped = SORT_INPUT_VCF.out.vcf
+        .map { meta, caller, vcf, tbi -> tuple(groupKey(meta, meta.callers.size()), vcf) }
+        .groupTuple()
+        .map { key, vcfs -> tuple(key.getGroupTarget(), key.getGroupTarget().callers, vcfs) }
+    def merger = file("${projectDir}/../../modules/local/svdb_merge/bin/merge_calls.py")
+    SVDB_MERGE(grouped, channel.value(merger))
+    SORT_MERGED_VCF(SVDB_MERGE.out.vcf)
+    merged_rows = SORT_MERGED_VCF.out.vcf.map { meta, caller, vcf, tbi ->
+        [sample: meta.sample, label: meta.id, vcf: vcf, sex: meta.sex]
+    }
+    merged_indexes = SORT_MERGED_VCF.out.vcf.map { meta, caller, vcf, tbi -> tuple(meta.id, tbi) }
+
+    publish:
+    calls = merged_rows
+    indexes = merged_indexes
+}
+
+output {
+    calls {
+        path { row -> "vcf/${row.label}/" }
+        index {
+            path 'samplesheet.csv'
+            header true
+        }
+    }
+    indexes {
+        path { label, tbi -> "vcf/${label}/" }
+    }
+}

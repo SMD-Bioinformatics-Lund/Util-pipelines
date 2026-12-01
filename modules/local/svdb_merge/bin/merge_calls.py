@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Merge singleton caller VCFs using the study's two-stage SVDB policy."""
+"""Merge singleton caller VCFs using the HiFi or short-read SVDB policy."""
 
 import argparse
 from pathlib import Path
@@ -8,6 +8,8 @@ import subprocess
 
 
 MERGE_FIELDS = {"set", "VARID", "FOUNDBY", "svdb_origin", "SUPP_VEC"}
+HIFI_CALLERS = {"sawfish", "sniffles2"}
+SHORTREAD_CALLERS = {"manta", "tiddit", "gatk"}
 
 
 def remove_merge_fields(source, destination):
@@ -24,7 +26,7 @@ def remove_merge_fields(source, destination):
             clean.write("\t".join(cols) + "\n")
 
 
-def merge_callers(callers):
+def hifi_inputs(callers):
     for caller in callers:
         native = Path(f"{caller}.within.raw.vcf")
         command = ["svdb", "--merge", "--overlap", "0.5", "--bnd_distance", "1000"]
@@ -33,11 +35,23 @@ def merge_callers(callers):
         with native.open("w") as output:
             subprocess.run([*command, "--vcf", f"{caller}.vcf.gz"], stdout=output, check=True)
         remove_merge_fields(native, Path(f"{caller}.within.vcf"))
+    return [f"{caller}.within.vcf:{caller}" for caller in callers]
+
+
+def merge_callers(callers):
+    if set(callers) <= HIFI_CALLERS:
+        options = []
+        vcfs = hifi_inputs(callers)
+    elif set(callers) <= SHORTREAD_CALLERS:
+        options = ["--no_intra", "--pass_only", "--overlap", "0.7", "--bnd_distance", "2500",
+                   "--ins_distance", "0", "--ins_svlen_ratio", "0", "--ins_seq_similarity", "0"]
+        vcfs = [f"{caller}.vcf.gz:{caller}" for caller in callers]
+    else:
+        raise ValueError("Merge callsets from one sequencing technology per label")
 
     with Path("merged.vcf").open("w") as output:
         subprocess.run(
-            ["svdb", "--merge", "--priority", ",".join(callers),
-             "--vcf", *(f"{caller}.within.vcf:{caller}" for caller in callers)],
+            ["svdb", "--merge", "--priority", ",".join(callers), *options, "--vcf", *vcfs],
             stdout=output,
             check=True,
         )
@@ -45,5 +59,5 @@ def merge_callers(callers):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("callers", nargs="+", choices=("sawfish", "sniffles2"))
+    parser.add_argument("callers", nargs="+", choices=sorted(HIFI_CALLERS | SHORTREAD_CALLERS))
     merge_callers(parser.parse_args().callers)

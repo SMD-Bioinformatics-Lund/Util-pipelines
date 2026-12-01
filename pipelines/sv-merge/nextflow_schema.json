@@ -1,0 +1,28 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "util-pipelines/sv-merge parameters",
+    "type": "object",
+    "properties": {
+        "input": {
+            "type": "string",
+            "description": "CSV listing sample, label, caller and VCF for each callset.",
+            "format": "file-path",
+            "exists": true
+        },
+        "outdir": {
+            "type": "string",
+            "description": "Directory for published merged VCFs.",
+            "format": "directory-path"
+        },
+        "help": {
+            "type": "boolean",
+            "description": "Print command-line help.",
+            "default": false
+        },
+        "priority": {
+            "type": "string",
+            "description": "Optional comma-separated caller priority covering all selected callers."
+        }
+    },
+    "required": ["input", "outdir"]
+}

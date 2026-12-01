@@ -1,0 +1,5 @@
+sample,label,caller,vcf
+HG002,HG002_30x_lr,sawfish,calls/sawfish.vcf.gz
+HG002,HG002_30x_lr,sniffles2,calls/sniffles2.vcf.gz
+HG002,HG002_30x_sr,manta,calls/manta.vcf.gz
+HG002,HG002_30x_sr,tiddit,calls/tiddit.vcf.gz

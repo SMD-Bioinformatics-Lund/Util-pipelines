@@ -1,0 +1,42 @@
+process GATK_GCNV {
+    tag { meta.id }
+    label 'process_high'
+
+    conda 'bioconda::gatk4=4.6.2.0 bioconda::gcnvkernel=0.9'
+    container 'community.wave.seqera.io/library/gatk4_gcnvkernel:edb12e4f0bf02cd3'
+
+    input:
+    tuple val(meta), path('reads.bam'), path('reads.bam.bai')
+    tuple path('reference.fa'), path('reference.fa.fai')
+    tuple path('counting.interval_list'), path('reference.dict'), path('ploidy-model'),
+          path(shards, stageAs: 'models/shard??')
+    tuple path('run_gcnv_case.py'), path('prepare_gcnv_vcf.py')
+    val allosomes
+    val min_quality
+
+    output:
+    tuple val(meta), val('gatk'), path('gatk.vcf'), emit: vcf
+    tuple val(meta), path('gcnv_case/segments.vcf'), path('gcnv.audit.tsv'), emit: segments
+
+    script:
+    def java_memory = (task.memory.toMega() * 0.7).intValue()
+    """
+    export XDG_CACHE_HOME="\$PWD/.cache"
+    export MPLCONFIGDIR="\$PWD/.cache/matplotlib"
+    export PYTENSOR_FLAGS="base_compiledir=\$PWD/.pytensor"
+    export THEANO_FLAGS="base_compiledir=\$PWD/.theano"
+    export OMP_NUM_THREADS=${task.cpus}
+    export MKL_NUM_THREADS=${task.cpus}
+    export OPENBLAS_NUM_THREADS=${task.cpus}
+
+    gatk --java-options '-Xmx${java_memory}m -XX:-UsePerfData' CollectReadCounts \\
+        -I reads.bam -R reference.fa -L counting.interval_list \\
+        --interval-merging-rule OVERLAPPING_ONLY --format TSV -O counts.tsv
+    python run_gcnv_case.py --counts counts.tsv --ploidy-model ploidy-model \\
+        --model-shards models/* --sequence-dictionary reference.dict \\
+        --output gcnv_case --allosomal-contigs '${allosomes}' --java-memory-mb ${java_memory}
+    python prepare_gcnv_vcf.py --input gcnv_case/segments.vcf --output gatk.vcf \\
+        --sample-name '${meta.sample}' --audit gcnv.audit.tsv --min-quality ${min_quality} \\
+        --ploidy-calls gcnv_case/ploidy-calls/SAMPLE_0/contig_ploidy.tsv --allosomal-contigs '${allosomes}'
+    """
+}

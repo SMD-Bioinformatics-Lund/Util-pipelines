@@ -6,8 +6,7 @@ process SVDB_MERGE {
     container 'quay.io/biocontainers/svdb:2.12.0--py312hfcd9dac_0'
 
     input:
-    tuple val(meta), path(vcfs)
-    val callers
+    tuple val(meta), val(callers), path(vcfs)
     path 'merge_calls.py'
 
     output:
