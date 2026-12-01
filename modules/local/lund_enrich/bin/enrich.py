@@ -19,6 +19,8 @@ LUND_FIELDS = {
     "HOMHEM": ("String", "Homozygous or hemizygous deletion"),
     "GQC": ("Integer", "GATK-only genotype quality"),
     "MANTAPENALTY": ("Integer", "Manta-only SV above 100 kb"),
+    "AFRQ": ("Float", "Local cohort SV frequency"),
+    "dbVar_status": ("String", "dbVar pathogenicity status"),
 }
 
 
@@ -147,13 +149,16 @@ def enrich(args):
         add_headers(header, vep_header, ["CSQ"])
         if consequences and not {"SYMBOL", "Consequence", "gnomad_AF"} <= csq_fields.keys():
             raise ValueError("VEP CSQ must include SYMBOL, Consequence and gnomad_AF for the Lund model")
-        for name, (kind, description) in LUND_FIELDS.items():
-            header.info.add(name, 1, kind, description)
+        if "CSQ" not in header.info:
+            header.info.add("CSQ", ".", "String", "VEP annotations. Format: Allele|Consequence|SYMBOL|gnomad_AF")
         artefacts = {}
         if args.artefact:
             artefact_header, artefacts = annotations_by_id(args.artefact, ["ACOUNT", "AFRQ"])
             add_headers(header, artefact_header, ["ACOUNT", "AFRQ"])
         dbvar = dbvar_annotations(args.dbvar, header) if args.dbvar else {}
+        for name, (kind, description) in LUND_FIELDS.items():
+            if name not in header.info:
+                header.info.add(name, 1, kind, description)
 
         with (pysam.VariantFile("annotations.vcf", "w", header=header) as scored,
               pysam.VariantFile("unannotated.vcf.gz", "wz", header=header) as unannotated):

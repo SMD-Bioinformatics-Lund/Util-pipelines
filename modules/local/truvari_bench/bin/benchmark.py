@@ -16,7 +16,7 @@ import pysam
 
 MIN_SIZE, MAX_SIZE = 50, 50_000
 BASES = re.compile(r"[ACGTN]+", re.IGNORECASE)
-METRICS = ("TP-base", "TP-comp", "FP", "FN", "precision", "recall", "f1")
+COUNTS = ("TP-base", "TP-comp", "FP", "FN")
 
 
 def read_bed(path, lengths):
@@ -117,13 +117,14 @@ def prepare(path, destination, sample, scope, reference, refine):
             raise ValueError(f"{path} must declare FORMAT/GT")
         sample = names[0]
         lengths = dict(zip(reference.references, reference.lengths))
-        shared = set(scope).intersection(source.header.contigs)
+        shared = set(lengths).intersection(source.header.contigs)
         if source.header.contigs and not shared:
-            raise ValueError(f"{path} has no contigs in common with the effective benchmark BED")
+            raise ValueError(f"{path} has no contigs in common with the supplied FASTA")
         header = source.header.copy()
-        if "SVLEN" in header.info:
-            header.info.remove_header("SVLEN")
-        header.info.add("SVLEN", 1, "Integer", "Length difference of the literal benchmark allele")
+        if "SVLEN" not in header.info:
+            header.info.add("SVLEN", 1, "Integer", "Length difference of the literal benchmark allele")
+        elif header.info["SVLEN"].type != "Integer" or header.info["SVLEN"].number not in (1, ".", "A"):
+            raise ValueError(f"{path} must declare SVLEN as an Integer with Number 1, . or A")
         for chrom in scope:
             if chrom not in header.contigs:
                 header.contigs.add(chrom, length=lengths[chrom])
@@ -134,8 +135,6 @@ def prepare(path, destination, sample, scope, reference, refine):
                 state = eligibility(record, sample, scope, reference)
                 counts[state] += 1
                 if state == "eligible" or (refine and state == "small_variant_context"):
-                    if "SVLEN" in record.info:
-                        del record.info["SVLEN"]
                     record.translate(header)
                     record.info["SVLEN"] = len(record.alts[0]) - len(record.ref)
                     record.stop = record.start + len(record.ref)
@@ -172,10 +171,14 @@ def benchmark(args):
                 check=True,
             )
             refined = bench / "refine.variant_summary.json"
-            if not refined.is_file():
+            refine_log = bench / "refine.log.txt"
+            if refined.is_file():
+                summaries["refine"] = refined
+                refine_status = "completed"
+            elif refine_log.is_file() and "No regions to be refined" in refine_log.read_text():
+                refine_status = "no_refinable_regions"
+            else:
                 raise ValueError("Truvari refine finished without its variant summary")
-            summaries["refine"] = refined
-            refine_status = "completed"
     Path("assessment.json").write_text(json.dumps({
         "truth_sample": truth_sample,
         "truth_records": truth_counts,
@@ -186,7 +189,11 @@ def benchmark(args):
         writer = csv.writer(table, delimiter="\t", lineterminator="\n")
         for stage, path in summaries.items():
             stats = json.loads(path.read_text())
-            writer.writerow([args.label, args.sample, stage, *(stats[key] for key in METRICS)])
+            tp_base, tp_comp, fp, fn = (stats[key] for key in COUNTS)
+            # Truvari leaves both ratios null if either input has no eligible calls.
+            precision = tp_comp / (tp_comp + fp) if tp_comp + fp else None
+            recall = tp_base / (tp_base + fn) if tp_base + fn else None
+            writer.writerow([args.label, args.sample, stage, tp_base, tp_comp, fp, fn, precision, recall, stats["f1"]])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,3 @@
+sample,vcf,label
+HG002,calls/HG002-30x.vcf.gz,HG002-30x
+HG002,calls/HG002-15x.vcf.gz,HG002-15x

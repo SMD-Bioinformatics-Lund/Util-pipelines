@@ -1,0 +1,7 @@
+{
+    "vep_cache": "refs/vep",
+    "vep_plugins": "refs/vep/Plugins",
+    "vep_synonyms": "refs/vep/synonyms.txt",
+    "gnomad_sv": "refs/gnomad-sv.GRCh38.vcf.gz",
+    "annotsv_db": "refs/annotsv"
+}

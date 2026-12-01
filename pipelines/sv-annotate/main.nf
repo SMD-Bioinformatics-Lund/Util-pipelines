@@ -25,6 +25,7 @@ workflow {
     def model = file("${projectDir}/assets/sv_rank_model_v5.3.ini")
     def vep_resources = [resources.vep_cache, resources.vep_plugins, resources.vep_synonyms,
                          resources.gnomad_sv, resources.gnomad_index]
+    def enrichment_scripts = ['enrich.py', 'annotsv_join.py'].collect { scripts.resolve("lund_enrich/bin/${it}") }
     def dbvar = ['dbvar_del', 'dbvar_dup', 'dbvar_ins', 'dbvar_headers'].collect { resources[it] ?: [] }
 
     ANNOTATION_PREPARE(channel.fromList(rows), channel.value(ref[1]),
@@ -41,7 +42,7 @@ workflow {
     } else {
         annotated = annotated.map { meta, vcf, vep, annotsv -> tuple(meta, vcf, vep, annotsv, []) }
     }
-    LUND_ENRICH(annotated, channel.value(scripts.resolve('lund_enrich/bin')),
+    LUND_ENRICH(annotated, channel.value(enrichment_scripts),
                 channel.value(resources.omim_morbid ?: []), channel.value(dbvar))
     GENMOD_SCORE(LUND_ENRICH.out.vcf, channel.value(model))
     RANK_EXPORT(LUND_ENRICH.out.vcf.join(GENMOD_SCORE.out.vcf, failOnMismatch: true),

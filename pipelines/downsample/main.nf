@@ -40,6 +40,9 @@ workflow {
             }
             def value = target.value.toPlainString().replace('.', 'p')
             def id = "${meta.id}_${target.mode}-${value}_seed-${target.seed}".toString()
+            if (id.size() > 255) {
+                error "Derived label is too long for ${meta.id}. Shorten the input label or sampling value."
+            }
             tuple(meta + [id: id], bam, target + [source: meta.id, source_depth: depth, fraction: fraction])
         }
     }
