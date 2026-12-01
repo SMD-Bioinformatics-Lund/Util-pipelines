@@ -5,6 +5,7 @@
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=4G
 #SBATCH --time=7-00:00:00
+#SBATCH --partition=grace-low
 
 set -euo pipefail
 

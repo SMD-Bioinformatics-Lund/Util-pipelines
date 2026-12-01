@@ -46,7 +46,7 @@ mkdir -p slurm_logs
 sbatch util_pipelines/examples/sv-call.slurm.sh samples.csv results/sv-call
 ```
 
-Set `UTIL_PIPELINES_DIR` for a checkout elsewhere or `NXF_WORK` to change the work directory. The first two script arguments set the input CSV and output directory. Add Nextflow options after them, such as `-c site.config` or `--merge false`. Use `sbatch --partition` for the controller partition and set the worker queue via `process.queue` in a site config when needed.
+Set `UTIL_PIPELINES_DIR` for a checkout elsewhere or `NXF_WORK` to change the work directory. The first two script arguments set the input CSV and output directory. Add Nextflow options after them, such as `-c site.config` or `--merge false`. Use `sbatch --partition` to override the controller partition. Set `process.queue` in a site config to override the worker queue.
 
 The default Sawfish run uses breakpoint and read-depth evidence in one callset. Configure `cnv_excluded_regions` and the appropriate `cnv_expected_xy_cn` or `cnv_expected_xx_cn` BED for the samples in the CSV. Put expected copy number in BED column 5. Use `--sawfish_cnv false` for breakpoint-only Sawfish calling. [Sawfish user guide](https://github.com/PacificBiosciences/sawfish/blob/main/docs/user_guide.md)
 

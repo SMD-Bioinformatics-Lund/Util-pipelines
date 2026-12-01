@@ -18,7 +18,7 @@ nextflow run pipelines/sv-call --help
 
 Paths in an input CSV can be absolute or relative to that CSV. Downsampling publishes a `samplesheet.csv` for SV calling. SV calling publishes a `callsets.csv` for standalone merging when multiple callers run. Primary VCF samplesheets from calling, merging, and annotation can go directly into benchmarking.
 
-The pipeline READMEs show how to submit the reusable Slurm launch scripts. [SV calling template](examples/sv-call.slurm.sh) · [GIAB benchmarking template](examples/sv-benchmark.slurm.sh)
+The `slurm` profile defaults worker jobs to `grace-lowest`. The Slurm launch scripts submit the Nextflow controller to `grace-low`. [SV calling template](examples/sv-call.slurm.sh) · [GIAB benchmarking template](examples/sv-benchmark.slurm.sh)
 
 ## Shared references
 
