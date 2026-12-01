@@ -48,10 +48,6 @@ sbatch util_pipelines/examples/sv-call.slurm.sh samples.csv results/sv-call
 
 Set `UTIL_PIPELINES_DIR` for a checkout elsewhere or `NXF_WORK` to change the work directory. The first two script arguments set the input CSV and output directory. Add Nextflow options after them, such as `-c site.config` or `--merge false`. Use `sbatch --partition` to override the controller partition. Set `process.queue` in a site config to override the worker queue.
 
-The default Sawfish run uses breakpoint and read-depth evidence in one callset. Configure `cnv_excluded_regions` and the appropriate `cnv_expected_xy_cn` or `cnv_expected_xx_cn` BED for the samples in the CSV. Put expected copy number in BED column 5. Use `--sawfish_cnv false` for breakpoint-only Sawfish calling. [Sawfish user guide](https://github.com/PacificBiosciences/sawfish/blob/main/docs/user_guide.md)
-
-Both HiFi callers default to a 50 bp minimum SV size. Sniffles2 can use the optional `tandem_repeats` BED.
-
 For a short-read CSV without technology columns, set `--technology shortread`. Use a separate run with the matching `--fasta` when short-read and HiFi BAMs use different references.
 
 ```bash
@@ -59,6 +55,24 @@ nextflow run pipelines/sv-call -profile slurm,singularity \
     --technology shortread --input shortread.csv \
     --fasta /refs/GRCh38.fa --outdir results/shortread
 ```
+
+Run `nextflow run pipelines/sv-call --help` for the other parameters. Add `-resume` to reuse completed tasks.
+
+## Caller settings
+
+| Caller | Defaults and key choices |
+| --- | --- |
+| Sawfish | Runs `discover` followed by single-sample `joint-call`. Uses a 50 bp minimum indel size (`--min_sv_size`) and calls read-depth CNVs alongside breakpoint SVs by default. |
+| Sniffles2 | Uses a 50 bp minimum SV length (`--min_sv_size`), 3 supporting reads (`--sniffles_min_support`), and a 500 bp minimum alignment length (`--sniffles_min_alignment_length`). Uses the `tandem_repeats` BED when configured. |
+| Manta | Runs single-sample diploid germline WGS calling with Manta's defaults, including a 50 bp minimum scored variant size. Requests 2 CPUs and 8 GB and runs one Manta task at a time per Nextflow run. |
+| TIDDIT | Runs `tiddit --sv` with its native defaults, including baseline ploidy 2, MAPQ 5, and support thresholds of 3 pairs and 3 split reads. Builds the BWA reference index once per run. |
+| GATK gCNV | Optional short-read caller. Counts reads in model intervals, infers contig ploidy, calls in CASE mode, and emits segments. The extra `QS` threshold `--gcnv_min_quality` defaults to 0. |
+
+Sawfish CNV calling uses `cnv_excluded_regions` and the appropriate `cnv_expected_xy_cn` or `cnv_expected_xx_cn` BED for the samples in the CSV. Put expected copy number in BED column 5. Use `--sawfish_cnv false` for breakpoint-only Sawfish calling. [Sawfish user guide](https://github.com/PacificBiosciences/sawfish/blob/main/docs/user_guide.md)
+
+Manta passes the task CPU and memory requests to its workflow as `-j` and `-g`. A site config can override these settings and `maxForks` under `process { withName: MANTA { ... } }`. [Manta resource defaults](nextflow.config)
+
+### GATK resources
 
 To include GATK gCNV in a short-read run, use `--callers manta,tiddit,gatk`. For a mixed run, use `--callers sawfish,sniffles2,manta,tiddit,gatk`. Supply these paths on the command line or in the shared config.
 
@@ -69,9 +83,16 @@ To include GATK gCNV in a short-read run, use `--callers manta,tiddit,gatk`. For
 | `gcnv_ploidy_model` | Extracted, trained GATK contig-ploidy model directory |
 | `gcnv_model_shards` | Comma-separated paths to the extracted, trained GATK CNV model shards |
 
-GATK uses the models in CASE mode. Use models compatible with the GATK version and reference, with `--gcnv_allosomal_contigs` matching the reference contig names (`chrX,chrY` by default).
+Use models compatible with the GATK version and reference, with `--gcnv_allosomal_contigs` matching the reference contig names (`chrX,chrY` by default).
 
-Use `--callers` to select callers or change merge priority. Include at least one caller from each technology present in the CSV. Set `--merge false` to publish independent callsets only when running multiple callers. Pass their `callsets.csv` to [SV merging](../sv-merge/) at any time. Run `nextflow run pipelines/sv-call --help` for the other parameters. Add `-resume` to reuse completed tasks.
+## Merging
+
+`--merge true` is the default. Each label with multiple callers gets a merged VCF as well as the individual VCFs. The order in `--callers` sets the merge priority. Include at least one caller from each technology present in the CSV.
+
+- **HiFi** uses SVDB 2.12.0 with a first pass per caller at 50% overlap and a 1 kb breakend distance. That pass uses `--no_intra` for Sawfish. The second pass merges across callers with SVDB defaults.
+- **Short reads** use one SVDB pass with `--no_intra`, `--pass_only`, 70% overlap, and a 2.5 kb breakend distance. The pipeline sets `--ins_distance`, `--ins_svlen_ratio`, and `--ins_seq_similarity` to 0.
+
+Set `--merge false` for independent callsets when running multiple callers. Use `callsets.csv` to merge them later. [Standalone SV merging](../sv-merge/)
 
 ## Output
 
