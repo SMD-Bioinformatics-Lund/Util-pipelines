@@ -56,8 +56,8 @@
         },
         "sawfish_cnv": {
             "type": "boolean",
-            "description": "Enable depth-based CNV calling in Sawfish.",
-            "default": false
+            "description": "Enable depth-based CNV calling when running Sawfish. Set to false to opt out.",
+            "default": true
         },
         "cnv_expected_xx_cn": {
             "type": "string",

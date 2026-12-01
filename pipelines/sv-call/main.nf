@@ -19,14 +19,13 @@ workflow {
     if (callers.any { !(it in ['sawfish', 'sniffles2']) } || callers.size() != callers.toSet().size()) {
         error '--callers requires a unique comma-separated list from sawfish,sniffles2'
     }
-    if (params.sawfish_cnv && !callers.contains('sawfish')) {
-        error '--sawfish_cnv requires the sawfish caller'
-    }
+    def run_sawfish = callers.contains('sawfish')
+    def use_sawfish_cnv = run_sawfish && params.sawfish_cnv
     def rows = readSamplesheet(params.input, file("${projectDir}/assets/schema_input.json"), 'bam')
     def ref = referenceFiles(params.fasta)
-    def excluded = params.sawfish_cnv ? inputPath(params.cnv_excluded_regions, launchDir, '--cnv_excluded_regions') : []
+    def excluded = use_sawfish_cnv ? inputPath(params.cnv_excluded_regions, launchDir, '--cnv_excluded_regions') : []
     def copy_numbers = rows.collectEntries { meta, bam ->
-        [(meta.id): params.sawfish_cnv ? expectedCopyNumber(meta.sex) : []]
+        [(meta.id): use_sawfish_cnv ? expectedCopyNumber(meta.sex) : []]
     }
     def tandem = params.tandem_repeats ? inputPath(params.tandem_repeats, launchDir, '--tandem_repeats') : []
 
@@ -36,7 +35,7 @@ workflow {
     indexed = bams.join(SAMTOOLS_INDEX.out.bai, failOnMismatch: true)
 
     raw_calls = channel.empty()
-    if (callers.contains('sawfish')) {
+    if (run_sawfish) {
         discovery_inputs = indexed.map { meta, bam, bai -> tuple(meta, bam, bai, copy_numbers[meta.id]) }
         SAWFISH_DISCOVER(discovery_inputs, reference, channel.value(excluded), params.min_sv_size)
         joint_inputs = SAWFISH_DISCOVER.out.results.join(indexed, failOnMismatch: true)
