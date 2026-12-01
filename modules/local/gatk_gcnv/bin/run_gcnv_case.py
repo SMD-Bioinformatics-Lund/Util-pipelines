@@ -31,7 +31,8 @@ def validate_intervals(counts, ploidy_model, model_shards):
             seen.update(modeled)
 
 
-def run_case(counts, ploidy_model, model_shards, sequence_dictionary, output, allosomal_contigs, java_memory_mb):
+def run_case(counts, ploidy_model, model_shards, sequence_dictionary, output, allosomal_contigs, java_memory_mb,
+             ploidy_java_memory_mb=None):
     models = [Path(model) for model in model_shards]
     if not models or any(not model.is_dir() for model in models):
         raise ValueError("Every CNV model shard must be an extracted model directory")
@@ -43,12 +44,13 @@ def run_case(counts, ploidy_model, model_shards, sequence_dictionary, output, al
     output = Path(output)
     output.mkdir()
 
-    def gatk(tool, *args):
-        command = ["gatk", "--java-options", f"-Xmx{java_memory_mb}m -XX:-UsePerfData", tool, *map(str, args)]
+    def gatk(tool, *args, heap_mb=java_memory_mb):
+        command = ["gatk", "--java-options", f"-Xmx{heap_mb}m -XX:-UsePerfData", tool, *map(str, args)]
         subprocess.run(command, check=True)
 
     gatk("DetermineGermlineContigPloidy", "--input", counts,
-         "--model", ploidy_model, "--output", output, "--output-prefix", "ploidy")
+         "--model", ploidy_model, "--output", output, "--output-prefix", "ploidy",
+         heap_mb=ploidy_java_memory_mb or java_memory_mb)
     ploidy_calls = output / "ploidy-calls"
     calls = []
     for index, model in enumerate(models):
@@ -78,6 +80,7 @@ def main():
     parser.add_argument("--output", required=True)
     parser.add_argument("--allosomal-contigs", default="chrX,chrY")
     parser.add_argument("--java-memory-mb", type=int, default=4096)
+    parser.add_argument("--ploidy-java-memory-mb", type=int)
     parser.add_argument("--sequence-dictionary", required=True)
     run_case(**vars(parser.parse_args()))
 

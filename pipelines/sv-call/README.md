@@ -60,17 +60,19 @@ Run `nextflow run pipelines/sv-call --help` for the other parameters. Add `-resu
 
 ## Caller settings
 
-| Caller | Defaults and key choices |
-| --- | --- |
-| Sawfish | Runs `discover` followed by single-sample `joint-call`. Uses a 50 bp minimum indel size (`--min_sv_size`) and calls read-depth CNVs alongside breakpoint SVs by default. |
-| Sniffles2 | Uses a 50 bp minimum SV length (`--min_sv_size`), 3 supporting reads (`--sniffles_min_support`), and a 500 bp minimum alignment length (`--sniffles_min_alignment_length`). Uses the `tandem_repeats` BED when configured. |
-| Manta | Runs single-sample diploid germline WGS calling with Manta's defaults, including a 50 bp minimum scored variant size. Requests 2 CPUs and 8 GB and runs one Manta task at a time per Nextflow run. |
-| TIDDIT | Runs `tiddit --sv` with its native defaults, including baseline ploidy 2, MAPQ 5, and support thresholds of 3 pairs and 3 split reads. Builds the BWA reference index once per run. |
-| GATK gCNV | Optional short-read caller. Counts reads in model intervals, infers contig ploidy, calls in CASE mode, and emits segments. The extra `QS` threshold `--gcnv_min_quality` defaults to 0. |
+| Caller | CPUs | Memory | Time | Defaults and key choices |
+| --- | ---: | ---: | --- | --- |
+| Sawfish | 4 | 40 GB | 24 h per stage | Runs `discover` followed by single-sample `joint-call`. Uses a 50 bp minimum indel size (`--min_sv_size`) and calls read-depth CNVs alongside breakpoint SVs by default. |
+| Sniffles2 | 4 | 40 GB | 12 h | Uses a 50 bp minimum SV length (`--min_sv_size`), 3 supporting reads (`--sniffles_min_support`), and a 500 bp minimum alignment length (`--sniffles_min_alignment_length`). Uses the `tandem_repeats` BED when configured. |
+| Manta | 56 | 150 GB | 15 h | Runs single-sample diploid germline WGS calling with Manta's defaults, including a 50 bp minimum scored variant size. |
+| TIDDIT | 2 | 15 GB | 10 h | Runs `tiddit --sv` with its native defaults, including baseline ploidy 2, MAPQ 5, and support thresholds of 3 pairs and 3 split reads. Builds the BWA reference index once per run. |
+| GATK gCNV | 10 | 50 GB | 7 h + 3 h per model shard | Optional short-read caller. Counts reads in model intervals, infers contig ploidy, calls in CASE mode, and emits segments. The extra `QS` threshold `--gcnv_min_quality` defaults to 0. |
 
 Sawfish CNV calling uses `cnv_excluded_regions` and the appropriate `cnv_expected_xy_cn` or `cnv_expected_xx_cn` BED for the samples in the CSV. Put expected copy number in BED column 5. Use `--sawfish_cnv false` for breakpoint-only Sawfish calling. [Sawfish user guide](https://github.com/PacificBiosciences/sawfish/blob/main/docs/user_guide.md)
 
-Manta passes the task CPU and memory requests to its workflow as `-j` and `-g`. A site config can override these settings and `maxForks` under `process { withName: MANTA { ... } }`. [Manta resource defaults](nextflow.config)
+Short-read requests follow the OLWGS whole-genome caller settings. GATK runs the stages sequentially in one task with the peak CPU and memory requests and the sum of the stage times. Its Java heap is capped at 20 GiB for read counting and ploidy and 25 GiB for calling and postprocessing.
+
+Each Nextflow run allows one active Manta task and one active task per Sawfish stage. Manta passes the task CPU and memory requests to its workflow as `-j` and `-g`. Override the process selectors in a site config when needed. [Caller resource defaults](nextflow.config)
 
 ### GATK resources
 

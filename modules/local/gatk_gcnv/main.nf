@@ -19,7 +19,8 @@ process GATK_GCNV {
     tuple val(meta), path('gcnv_case/segments.vcf'), path('gcnv.audit.tsv'), emit: segments
 
     script:
-    def java_memory = (task.memory.toMega() * 0.7).intValue()
+    def java_memory = Math.min((task.memory.toMega() * 0.7).intValue(), 25 * 1024)
+    def count_memory = Math.min(java_memory, 20 * 1024)
     """
     export XDG_CACHE_HOME="\$PWD/.cache"
     export MPLCONFIGDIR="\$PWD/.cache/matplotlib"
@@ -29,12 +30,13 @@ process GATK_GCNV {
     export MKL_NUM_THREADS=${task.cpus}
     export OPENBLAS_NUM_THREADS=${task.cpus}
 
-    gatk --java-options '-Xmx${java_memory}m -XX:-UsePerfData' CollectReadCounts \\
+    gatk --java-options '-Xmx${count_memory}m -XX:-UsePerfData' CollectReadCounts \\
         -I reads.bam -R reference.fa -L counting.interval_list \\
         --interval-merging-rule OVERLAPPING_ONLY --format TSV -O counts.tsv
     python run_gcnv_case.py --counts counts.tsv --ploidy-model ploidy-model \\
         --model-shards models/* --sequence-dictionary reference.dict \\
-        --output gcnv_case --allosomal-contigs '${allosomes}' --java-memory-mb ${java_memory}
+        --output gcnv_case --allosomal-contigs '${allosomes}' \\
+        --ploidy-java-memory-mb ${count_memory} --java-memory-mb ${java_memory}
     python prepare_gcnv_vcf.py --input gcnv_case/segments.vcf --output gatk.vcf \\
         --sample-name '${meta.sample}' --audit gcnv.audit.tsv --min-quality ${min_quality} \\
         --ploidy-calls gcnv_case/ploidy-calls/SAMPLE_0/contig_ploidy.tsv --allosomal-contigs '${allosomes}'
