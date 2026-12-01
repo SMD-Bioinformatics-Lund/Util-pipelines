@@ -1,7 +1,6 @@
+import groovy.json.JsonSlurper
 import java.nio.file.Files
 import java.nio.file.Path
-
-include { samplesheetToList } from 'plugin/nf-schema'
 
 def inputPath(value, Path base, String name, boolean directory = false) {
     if (!value) {
@@ -16,18 +15,40 @@ def inputPath(value, Path base, String name, boolean directory = false) {
 
 def readSamplesheet(input, Path schema, String dataColumn) {
     def sheet = inputPath(input, launchDir, '--input')
-    def rows = samplesheetToList(sheet, schema)
-    if (!rows) {
+    // Keep identifiers such as 001 as text, exactly as they appear in BAM or VCF.
+    def rows = sheet.splitCsv(quote: '"', strip: true)
+    if (rows.size() < 2) {
         error 'The samplesheet must contain at least one data row'
     }
+    def columns = rows[0]
+    columns[0] = columns[0].replaceFirst(/^\uFEFF/, '')
+    def fields = new JsonSlurper().parse(schema.toFile()).items
+    if (!columns.containsAll(fields.required) || columns.toSet().size() != columns.size()) {
+        error "Use unique samplesheet headers including ${fields.required.join(', ')}"
+    }
+
     def labels = [] as Set
-    rows.collect { meta, data ->
-        def id = meta.label ?: meta.sample
+    rows.drop(1).withIndex(2).collect { values, line ->
+        if (values.size() > columns.size()) {
+            error "CSV row ${line} has more fields than the header"
+        }
+        def row = [columns, values].transpose().collectEntries()
+        fields.properties.each { name, field ->
+            def value = row[name]
+            if (!value && name in fields.required) {
+                error "Required field '${name}' is empty on CSV row ${line}"
+            }
+            if (value && ((field.pattern && !(value ==~ field.pattern)) || (field.enum && !(value in field.enum)))) {
+                error "Invalid ${name} on CSV row ${line}"
+            }
+        }
+
+        def id = row.label ?: row.sample
         if (!labels.add(id)) {
             error "Duplicate samplesheet label '${id}'. Set a unique label for each row."
         }
-        def path = inputPath(data, sheet.parent, "${dataColumn} for ${id}")
-        tuple([id: id, sample: meta.sample, sex: meta.sex ?: '0'], path)
+        def path = inputPath(row[dataColumn], sheet.parent, "${dataColumn} for ${id}")
+        tuple([id: id, sample: row.sample, sex: row.sex ?: '0'], path)
     }
 }
 
