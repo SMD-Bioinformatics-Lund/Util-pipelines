@@ -52,10 +52,10 @@ workflow {
     def gcnv = shortread_callers.contains('gatk') ? gcnvResources() : []
     def modules_dir = file("${projectDir}/../../modules/local")
 
-    bams = channel.fromList(rows)
+    def bam_by_label = rows.collectEntries { meta, bam -> [(meta.id): bam] }
     reference = channel.value(ref)
-    SAMTOOLS_INDEX(bams, channel.value(ref[1]))
-    indexed = bams.join(SAMTOOLS_INDEX.out.bai, failOnMismatch: true)
+    SAMTOOLS_INDEX(channel.fromList(rows), channel.value(ref[1]))
+    indexed = SAMTOOLS_INDEX.out.bai.map { meta, bai -> tuple(meta, bam_by_label[meta.id], bai) }
     hifi = indexed.filter { meta, bam, bai -> meta.technology == 'hifi' }
     shortread = indexed.filter { meta, bam, bai -> meta.technology == 'shortread' }
 

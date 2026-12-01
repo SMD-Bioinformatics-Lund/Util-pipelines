@@ -14,14 +14,27 @@ process SAMTOOLS_INDEX {
 
     script:
     def check_reference = fai ? """
+    set -o pipefail
     samtools view -H reads.bam | awk -F '\t' -v sample='${meta.sample}' '
-        NR == FNR { lengths[\$1] = \$2; next }
+        function report_error(message) {
+            print message > "/dev/stderr"
+            invalid = 1
+        }
+        FILENAME == ARGV[1] {
+            lengths[\$1] = \$2
+            reference_contigs++
+            next
+        }
         \$1 == "@HD" { sorted = \$0 ~ /\tSO:coordinate(\t|\$)/ }
         \$1 == "@RG" {
             groups++
-            match_sample = 0
-            for (i = 2; i <= NF; i++) if (\$i == "SM:" sample) match_sample = 1
-            if (!match_sample) bad_sample = 1
+            has_sample = match_sample = 0
+            for (i = 2; i <= NF; i++) {
+                if (\$i ~ /^SM:.+/) has_sample = 1
+                if (\$i == "SM:" sample) match_sample = 1
+            }
+            if (!has_sample) missing_sample++
+            else if (!match_sample) bad_sample++
         }
         \$1 == "@SQ" {
             contig = ""; length_bp = ""
@@ -29,15 +42,20 @@ process SAMTOOLS_INDEX {
                 if (\$i ~ /^SN:/) contig = substr(\$i, 4)
                 if (\$i ~ /^LN:/) length_bp = substr(\$i, 4)
             }
-            if (!(contig in lengths) || lengths[contig] != length_bp) bad_reference = 1
+            if (!(contig in lengths)) missing_contigs++
+            else if (lengths[contig] != length_bp) bad_lengths++
         }
         END {
-            if (!sorted || !groups || bad_sample || bad_reference) exit 1
+            if (!sorted) report_error("BAM header must declare SO:coordinate in @HD.")
+            if (!groups) report_error("BAM header has no @RG read groups.")
+            if (missing_sample) report_error(missing_sample " BAM read group(s) have no SM value.")
+            if (bad_sample) report_error(bad_sample " BAM read group(s) have an SM value different from the CSV sample.")
+            if (!reference_contigs) report_error("Reference FASTA index contains no contigs.")
+            else if (missing_contigs) report_error(missing_contigs " BAM contig(s) are absent from the reference FASTA index.")
+            if (bad_lengths) report_error(bad_lengths " BAM contig(s) have different lengths in the reference FASTA index.")
+            exit (invalid ? 1 : 0)
         }
-    ' reference.fa.fai - || {
-        echo 'BAM must be coordinate sorted, have matching read-group SM values, and use the provided reference contigs' >&2
-        exit 1
-    }
+    ' reference.fa.fai -
     """ : ''
     """
     samtools quickcheck reads.bam
