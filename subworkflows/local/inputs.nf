@@ -13,7 +13,7 @@ def inputPath(value, Path base, String name, boolean directory = false) {
     path
 }
 
-def readSamplesheet(input, Path schema, String dataColumn, String memberColumn = null) {
+def readSamplesheet(input, Path schema, String dataColumn, String memberColumn = null, List metadataColumns = []) {
     def sheet = inputPath(input, launchDir, '--input')
     // Keep identifiers such as 001 as text, exactly as they appear in BAM or VCF.
     def rows = sheet.splitCsv(quote: '"', strip: true)
@@ -51,6 +51,7 @@ def readSamplesheet(input, Path schema, String dataColumn, String memberColumn =
         }
         def path = inputPath(row[dataColumn], sheet.parent, "${dataColumn} for ${id}")
         def meta = [id: id, sample: row.sample, sex: row.sex ?: '0']
+        metadataColumns.each { name -> meta[name] = row[name] }
         if (memberColumn) {
             meta[memberColumn] = member
         }

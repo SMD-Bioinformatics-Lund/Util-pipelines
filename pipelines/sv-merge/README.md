@@ -14,9 +14,9 @@ For GATK gCNV, use the indexed `gatk.vcf.gz` from SV calling. It represents the 
 
 ```bash
 nextflow run pipelines/sv-merge -profile slurm,singularity \
-    --input results/hifi/callsets.csv --outdir results/hifi-merged
+    --input results/sv-call/callsets.csv --outdir results/sv-merge
 ```
 
 The default priority is Sawfish, Sniffles2 for HiFi and Manta, TIDDIT, GATK for short reads. Supply `--priority` as a comma-separated list that includes every input caller to change the order. The standalone workflow uses the same merge settings as SV calling.
 
-Each label gets `vcf/<label>/merged.vcf.gz` and its Tabix index. Use the output `samplesheet.csv` for [annotation](../sv-annotate/) or [GIAB benchmarking](../sv-benchmark/).
+Each label gets `vcf/<label>/merged.vcf.gz` and its Tabix index. The output `samplesheet.csv` records the technology for each label and can feed [annotation](../sv-annotate/) or [GIAB benchmarking](../sv-benchmark/).

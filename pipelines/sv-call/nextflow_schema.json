@@ -27,13 +27,13 @@
         },
         "technology": {
             "type": "string",
-            "description": "Sequencing technology for this run.",
+            "description": "Sequencing technology for rows without a technology or recognised type in the CSV.",
             "enum": ["hifi", "shortread"],
             "default": "hifi"
         },
         "callers": {
             "type": "string",
-            "description": "Caller list in merge priority order. HiFi defaults to sawfish,sniffles2. Short-read defaults to manta,tiddit and also supports gatk."
+            "description": "Caller list in merge priority order. Include at least one caller for each technology in the CSV. HiFi defaults to sawfish,sniffles2. Short-read defaults to manta,tiddit and also supports gatk."
         },
         "merge": {
             "type": "boolean",

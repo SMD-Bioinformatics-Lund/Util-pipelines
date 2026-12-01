@@ -34,6 +34,7 @@ workflow {
             error "--priority does not include every caller for label '${id}'"
         }
         [(id): [id: id, sample: samples.first(), sex: sexes ? sexes.first() : '0',
+                technology: hifi ? 'hifi' : 'shortread',
                 callers: priority.findAll { it in callers }]]
     }
     SORT_INPUT_VCF(channel.fromList(rows).map { meta, vcf -> tuple(metadata[meta.id], meta.caller, vcf) })
@@ -45,7 +46,7 @@ workflow {
     SVDB_MERGE(grouped, channel.value(merger))
     SORT_MERGED_VCF(SVDB_MERGE.out.vcf)
     merged_rows = SORT_MERGED_VCF.out.vcf.map { meta, caller, vcf, tbi ->
-        [sample: meta.sample, label: meta.id, vcf: vcf, sex: meta.sex]
+        [sample: meta.sample, label: meta.id, vcf: vcf, sex: meta.sex, technology: meta.technology]
     }
     merged_indexes = SORT_MERGED_VCF.out.vcf.map { meta, caller, vcf, tbi -> tuple(meta.id, tbi) }
 

@@ -1,2 +1,3 @@
-sample,label,bam,sex
-HG002,HG002_15x_seed37_lr,reads/HG002.hifi.bam,1
+sample,label,type,bam,sex
+HG002,HG002_15x_seed37_lr,lr,reads/lr/HG002_15x_seed37.bam,1
+HG002,HG002_15x_seed37_sr,sr,reads/sr/HG002_15x_seed37.bam,

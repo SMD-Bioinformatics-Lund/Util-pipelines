@@ -34,6 +34,17 @@
                 "type": "string",
                 "description": "Path to the BAM; relative paths are resolved beside the CSV.",
                 "pattern": "^.+\\.bam$"
+            },
+            "technology": {
+                "type": "string",
+                "description": "Caller technology for this BAM.",
+                "enum": ["hifi", "shortread", "lr", "lrhmw", "sr"],
+                "meta": "technology"
+            },
+            "type": {
+                "type": "string",
+                "description": "Library type. When technology is blank, lr and lrhmw select HiFi and sr selects short-read callers.",
+                "meta": "type"
             }
         },
         "required": [

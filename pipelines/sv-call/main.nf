@@ -20,88 +20,102 @@ workflow {
     validateParameters()
     log.info paramsSummaryLog(workflow)
 
-    def supported = params.technology == 'hifi' ? ['sawfish', 'sniffles2'] : ['manta', 'tiddit', 'gatk']
-    def callers = selectedCallers()
-    if (callers.any { !(it in supported) } || callers.size() != callers.toSet().size()) {
-        error "--callers requires a unique comma-separated list from ${supported.join(',')} for ${params.technology}"
+    def aliases = [hifi: 'hifi', lr: 'hifi', lrhmw: 'hifi', shortread: 'shortread', sr: 'shortread']
+    def rows = readSamplesheet(params.input, file("${projectDir}/assets/schema_input.json"), 'bam', null,
+                              ['technology', 'type']).collect { meta, bam ->
+        def type = meta.remove('type')
+        meta.technology = aliases[meta.technology ?: type?.toLowerCase(Locale.ROOT)] ?: params.technology
+        tuple(meta, bam)
     }
-    def run_sawfish = callers.contains('sawfish')
+    def technologies = rows.collect { meta, bam -> meta.technology }.toSet()
+    def selected = selectedCallers()
+    if (params.callers && selected.keySet() != technologies) {
+        error "--callers must select callers for the technologies in this CSV (${technologies.join(', ')})"
+    }
+    def callers = selected.findAll { technology, sources -> technology in technologies }
+    def hifi_callers = callers.hifi ?: []
+    def shortread_callers = callers.shortread ?: []
+    def run_sawfish = hifi_callers.contains('sawfish')
     def use_sawfish_cnv = run_sawfish && params.sawfish_cnv
-    def do_merge = params.merge && callers.size() > 1
-    log.info """Technology         ${params.technology}
-Callers            ${callers.join(', ')}
-Cross-caller merge ${do_merge ? 'enabled' : 'disabled'}"""
+    def do_merge = params.merge && callers.values().any { it.size() > 1 }
+    callers.each { technology, sources -> log.info "Callers (${technology}) ${sources.join(', ')}" }
+    log.info "Cross-caller merge ${do_merge ? 'enabled' : 'disabled'}"
     if (run_sawfish) {
         log.info "Sawfish depth CNVs ${use_sawfish_cnv ? 'enabled' : 'disabled'}"
     }
-    def rows = readSamplesheet(params.input, file("${projectDir}/assets/schema_input.json"), 'bam')
     def ref = referenceFiles(params.fasta)
     def excluded = use_sawfish_cnv ? inputPath(params.cnv_excluded_regions, launchDir, '--cnv_excluded_regions') : []
-    def copy_numbers = rows.collectEntries { meta, bam ->
-        [(meta.id): use_sawfish_cnv ? expectedCopyNumber(meta.sex) : []]
-    }
-    def tandem = callers.contains('sniffles2') && params.tandem_repeats ?
+    def copy_numbers = rows.findAll { meta, bam -> use_sawfish_cnv && meta.technology == 'hifi' }
+        .collectEntries { meta, bam -> [(meta.id): expectedCopyNumber(meta)] }
+    def tandem = hifi_callers.contains('sniffles2') && params.tandem_repeats ?
                  inputPath(params.tandem_repeats, launchDir, '--tandem_repeats') : []
-    def gcnv = callers.contains('gatk') ? gcnvResources() : []
+    def gcnv = shortread_callers.contains('gatk') ? gcnvResources() : []
     def modules_dir = file("${projectDir}/../../modules/local")
 
     bams = channel.fromList(rows)
     reference = channel.value(ref)
     SAMTOOLS_INDEX(bams, channel.value(ref[1]))
     indexed = bams.join(SAMTOOLS_INDEX.out.bai, failOnMismatch: true)
+    hifi = indexed.filter { meta, bam, bai -> meta.technology == 'hifi' }
+    shortread = indexed.filter { meta, bam, bai -> meta.technology == 'shortread' }
 
     raw_calls = channel.empty()
     gatk_segments = channel.empty()
     if (run_sawfish) {
-        discovery_inputs = indexed.map { meta, bam, bai -> tuple(meta, bam, bai, copy_numbers[meta.id]) }
+        discovery_inputs = hifi.map { meta, bam, bai ->
+            tuple(meta, bam, bai, copy_numbers.getOrDefault(meta.id, []))
+        }
         SAWFISH_DISCOVER(discovery_inputs, reference, channel.value(excluded), params.min_sv_size)
-        joint_inputs = SAWFISH_DISCOVER.out.results.join(indexed, failOnMismatch: true)
+        joint_inputs = SAWFISH_DISCOVER.out.results.join(hifi, failOnMismatch: true)
         SAWFISH_JOINTCALL(joint_inputs, reference)
         raw_calls = raw_calls.mix(SAWFISH_JOINTCALL.out.vcf)
     }
-    if (callers.contains('sniffles2')) {
-        SNIFFLES(indexed, reference, channel.value(tandem), params.min_sv_size,
+    if (hifi_callers.contains('sniffles2')) {
+        SNIFFLES(hifi, reference, channel.value(tandem), params.min_sv_size,
                  params.sniffles_min_support, params.sniffles_min_alignment_length)
         raw_calls = raw_calls.mix(SNIFFLES.out.vcf)
     }
-    if (callers.contains('manta')) {
-        MANTA(indexed, reference)
+    if (shortread_callers.contains('manta')) {
+        MANTA(shortread, reference)
         raw_calls = raw_calls.mix(MANTA.out.vcf)
     }
-    if (callers.contains('tiddit')) {
+    if (shortread_callers.contains('tiddit')) {
         TIDDIT_REFERENCE(channel.value(ref[0]))
-        TIDDIT(indexed, reference, TIDDIT_REFERENCE.out.indexes)
+        TIDDIT(shortread, reference, TIDDIT_REFERENCE.out.indexes)
         raw_calls = raw_calls.mix(TIDDIT.out.vcf)
     }
-    if (callers.contains('gatk')) {
+    if (shortread_callers.contains('gatk')) {
         def scripts = ['run_gcnv_case.py', 'prepare_gcnv_vcf.py'].collect { modules_dir.resolve("gatk_gcnv/bin/${it}") }
-        GATK_GCNV(indexed, reference, channel.value(gcnv), channel.value(scripts),
+        GATK_GCNV(shortread, reference, channel.value(gcnv), channel.value(scripts),
                   params.gcnv_allosomal_contigs, params.gcnv_min_quality)
         raw_calls = raw_calls.mix(GATK_GCNV.out.vcf)
         gatk_segments = GATK_GCNV.out.segments
     }
     SORT_CALLER_VCF(raw_calls)
 
-    primary = channel.empty()
-    callset_rows = channel.empty()
-    if (callers.size() > 1) {
-        callset_rows = SORT_CALLER_VCF.out.vcf.map { meta, source, vcf, tbi ->
-            [sample: meta.sample, label: meta.id, caller: source, vcf: vcf, tbi: tbi, sex: meta.sex]
-        }
-    } else {
-        primary = SORT_CALLER_VCF.out.vcf
+    sorted = SORT_CALLER_VCF.out.vcf.branch { meta, source, vcf, tbi ->
+        multiple: callers[meta.technology].size() > 1
+        single: true
+    }
+    primary = sorted.single
+    callset_rows = sorted.multiple.map { meta, source, vcf, tbi ->
+        [sample: meta.sample, label: meta.id, caller: source, vcf: vcf, tbi: tbi,
+         sex: meta.sex, technology: meta.technology]
     }
     if (do_merge) {
-        grouped = SORT_CALLER_VCF.out.vcf
-            .map { meta, source, vcf, tbi -> tuple(meta, vcf) }
-            .groupTuple(size: callers.size())
-            .map { meta, vcfs -> tuple(meta, callers, vcfs) }
+        grouped = sorted.multiple
+            .map { meta, source, vcf, tbi -> tuple(groupKey(meta, callers[meta.technology].size()), vcf) }
+            .groupTuple()
+            .map { key, vcfs ->
+                def meta = key.getGroupTarget()
+                tuple(meta, callers[meta.technology], vcfs)
+            }
         SVDB_MERGE(grouped, channel.value(modules_dir.resolve('svdb_merge/bin/merge_calls.py')))
         SORT_MERGED_VCF(SVDB_MERGE.out.vcf)
-        primary = SORT_MERGED_VCF.out.vcf
+        primary = primary.mix(SORT_MERGED_VCF.out.vcf)
     }
     primary_rows = primary.map { meta, source, vcf, tbi ->
-        [sample: meta.sample, label: meta.id, vcf: vcf, sex: meta.sex]
+        [sample: meta.sample, label: meta.id, vcf: vcf, sex: meta.sex, technology: meta.technology]
     }
     primary_indexes = primary.map { meta, source, vcf, tbi -> tuple(meta.id, tbi) }
 
@@ -114,7 +128,7 @@ Cross-caller merge ${do_merge ? 'enabled' : 'disabled'}"""
 
 output {
     calls {
-        enabled (params.merge || selectedCallers().size() == 1)
+        enabled (params.merge || selectedCallers().values().any { it.size() == 1 })
         path { row -> "vcf/${row.label}/" }
         index {
             path 'samplesheet.csv'
@@ -125,7 +139,7 @@ output {
         path { label, tbi -> "vcf/${label}/" }
     }
     caller_vcfs {
-        enabled (selectedCallers().size() > 1)
+        enabled (selectedCallers().values().any { it.size() > 1 })
         path { row -> "callers/${row.label}/" }
         index {
             path 'callsets.csv'
@@ -141,8 +155,18 @@ output {
 }
 
 def selectedCallers() {
-    def defaults = params.technology == 'hifi' ? 'sawfish,sniffles2' : 'manta,tiddit'
-    (params.callers ?: defaults).split(',', -1)*.trim()
+    def supported = [hifi: ['sawfish', 'sniffles2'], shortread: ['manta', 'tiddit', 'gatk']]
+    if (!params.callers) {
+        return [hifi: supported.hifi, shortread: supported.shortread - 'gatk']
+    }
+    def requested = params.callers.split(',', -1)*.trim()
+    def names = supported.values().flatten()
+    if (!names.containsAll(requested) || requested.size() != requested.toSet().size()) {
+        error "--callers requires a unique comma-separated list from ${names.join(',')}"
+    }
+    supported.collectEntries { technology, sources ->
+        [(technology): requested.findAll { it in sources }]
+    }.findAll { technology, sources -> sources }
 }
 
 def gcnvResources() {
@@ -161,12 +185,12 @@ def gcnvResources() {
     tuple(intervals, dictionary, ploidy, shards)
 }
 
-def expectedCopyNumber(String sex) {
-    if (sex in ['2', 'F']) {
+def expectedCopyNumber(meta) {
+    if (meta.sex in ['2', 'F']) {
         return inputPath(params.cnv_expected_xx_cn, launchDir, '--cnv_expected_xx_cn')
     }
-    if (sex in ['1', 'M']) {
+    if (meta.sex in ['1', 'M']) {
         return inputPath(params.cnv_expected_xy_cn, launchDir, '--cnv_expected_xy_cn')
     }
-    error 'Sawfish CNV discovery requires sex 1/M or 2/F in each samplesheet row'
+    error "Sawfish CNV discovery requires sex 1/M or 2/F for label '${meta.id}'"
 }
