@@ -26,8 +26,8 @@ Sawfish calls depth-based CNVs by default. Supply an exclusion BED and the expec
 
 ```bash
 nextflow run pipelines/sv-call -profile slurm,singularity \
-    --input samples.csv --fasta refs/GRCh38.fa \\
-    --cnv_excluded_regions refs/cnv-excluded.bed \\
+    --input samples.csv --fasta refs/GRCh38.fa \
+    --cnv_excluded_regions refs/cnv-excluded.bed \
     --cnv_expected_xy_cn refs/expected-xy-cn.bed --outdir results/sv-call
 ```
 

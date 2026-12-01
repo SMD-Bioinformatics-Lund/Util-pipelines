@@ -9,6 +9,7 @@ include { SVDB_QUERY } from '../../modules/local/svdb_query/main'
 include { LUND_ENRICH } from '../../modules/local/lund_enrich/main'
 include { GENMOD_SCORE } from '../../modules/local/genmod_score/main'
 include { RANK_EXPORT } from '../../modules/local/rank_export/main'
+include { ANNOTATE_POPULATION } from '../../subworkflows/local/annotate_population'
 
 workflow {
     main:
@@ -44,8 +45,17 @@ workflow {
     }
     LUND_ENRICH(annotated, channel.value(enrichment_scripts),
                 channel.value(resources.omim_morbid ?: []), channel.value(dbvar))
-    GENMOD_SCORE(LUND_ENRICH.out.vcf, channel.value(model))
-    RANK_EXPORT(LUND_ENRICH.out.vcf.join(GENMOD_SCORE.out.vcf, failOnMismatch: true),
+    scoring_input = LUND_ENRICH.out.vcf
+    population_evidence = channel.empty()
+    population_manifests = channel.empty()
+    if (resources.population_sources) {
+        ANNOTATE_POPULATION(scoring_input, resources.population_sources, ref[1], scripts.resolve('population/bin'))
+        scoring_input = ANNOTATE_POPULATION.out.vcf
+        population_evidence = ANNOTATE_POPULATION.out.evidence
+        population_manifests = ANNOTATE_POPULATION.out.manifests
+    }
+    GENMOD_SCORE(scoring_input, channel.value(model))
+    RANK_EXPORT(scoring_input.join(GENMOD_SCORE.out.vcf, failOnMismatch: true),
                 channel.value(scripts.resolve('rank_export/bin/export_ranks.py')))
 
     rank_rows = RANK_EXPORT.out.ranks.map { meta, vcf, tbi, tsv ->
@@ -59,6 +69,8 @@ workflow {
     breakends = ANNOTATION_PREPARE.out.breakends
     unannotated = LUND_ENRICH.out.unannotated
     annotsv = ANNOTSV.out.tsv
+    population = population_evidence
+    population_sources = population_manifests
 }
 
 output {
@@ -81,6 +93,12 @@ output {
     annotsv {
         path { meta, tsv -> "samples/${meta.id}/" }
     }
+    population {
+        path { meta, tsv -> "samples/${meta.id}/" }
+    }
+    population_sources {
+        path { manifest -> manifest >> "population_sources/${manifest.name}" }
+    }
 }
 
 def annotationResources(value) {
@@ -90,7 +108,7 @@ def annotationResources(value) {
     def required = directories + ['vep_synonyms', 'gnomad_sv']
     def dbvar = ['dbvar_del', 'dbvar_dup', 'dbvar_ins', 'dbvar_headers']
     def optional = dbvar + ['omim_morbid', 'artefact_vcf']
-    if (!(resources instanceof Map) || !resources.keySet().every { it in (required + optional) }) {
+    if (!(resources instanceof Map) || !resources.keySet().every { it in (required + optional + 'population_sources') }) {
         error '--resources must be a JSON object with the keys documented in the annotation README'
     }
     if (dbvar.any { resources[it] } && !dbvar.every { resources[it] }) {
@@ -100,5 +118,28 @@ def annotationResources(value) {
         [(key): inputPath(resources[key], config.parent, key, key in directories)]
     }
     paths.gnomad_index = inputPath("${paths.gnomad_sv}.tbi", config.parent, 'gnomAD VCF index')
+    paths.population_sources = populationInputs(resources.get('population_sources', []), config.parent)
     paths
+}
+
+def populationInputs(sources, base) {
+    if (!(sources instanceof List)) {
+        error 'population_sources must be a list of source objects'
+    }
+    def names = [] as Set
+    sources.collect { source ->
+        if (!(source instanceof Map) || !(source.id instanceof String) || !(source.id ==~ /[A-Za-z][A-Za-z0-9_]{0,47}/)) {
+            error 'Population source ids must start with a letter and use only letters, digits and underscores (up to 48 characters)'
+        }
+        def id = source.id.toUpperCase(Locale.ROOT)
+        if (!names.add(id)) {
+            error "Duplicate population source id '${id}'"
+        }
+        if (!(source.vcf instanceof String)) {
+            error "Population source '${id}' requires a VCF path"
+        }
+        def vcf = inputPath(source.vcf, base, "population VCF for ${id}")
+        def settings = source.findAll { key, value -> key != 'vcf' } + [id: id]
+        tuple(settings, vcf)
+    }
 }

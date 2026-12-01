@@ -1,6 +1,7 @@
 include { paramsHelp; validateParameters } from 'plugin/nf-schema'
 include { inputPath; readSamplesheet; referenceFiles } from '../../subworkflows/local/inputs'
 include { TRUVARI_BENCH } from '../../modules/local/truvari_bench/main'
+include { DEPTH_F1_REPORT } from '../../modules/local/depth_f1_report/main'
 
 workflow {
     main:
@@ -15,6 +16,7 @@ workflow {
     def truth = inputPath(params.truth_vcf, launchDir, '--truth_vcf')
     def confident = inputPath(params.truth_bed, launchDir, '--truth_bed')
     def regions = params.regions ? inputPath(params.regions, launchDir, '--regions') : []
+    def coverage = params.coverage_csv ? inputPath(params.coverage_csv, launchDir, '--coverage_csv') : null
     def script = file("${projectDir}/../../modules/local/truvari_bench/bin/benchmark.py")
 
     TRUVARI_BENCH(channel.fromList(rows), channel.value(reference), channel.value(truth),
@@ -24,9 +26,17 @@ workflow {
         .map { it.text }
         .collectFile(name: 'metrics.tsv', sort: true, seed: 'label\tsample\tstage\tTP-base\tTP-comp\tFP\tFN\tprecision\trecall\tf1\n')
 
+    depth_report = channel.empty()
+    if (coverage) {
+        def report_script = file("${projectDir}/../../modules/local/depth_f1_report/bin/depth_f1.R")
+        DEPTH_F1_REPORT(metrics_table, channel.value(coverage), channel.value(report_script))
+        depth_report = DEPTH_F1_REPORT.out.report
+    }
+
     publish:
     benchmarks = TRUVARI_BENCH.out.results
     metrics = metrics_table
+    depth_vs_f1 = depth_report
 }
 
 output {
@@ -34,4 +44,5 @@ output {
         path { meta, benchmark, assessment, bed -> "samples/${meta.id}/" }
     }
     metrics {}
+    depth_vs_f1 {}
 }

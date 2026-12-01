@@ -31,6 +31,41 @@ For additional Lund scoring evidence, add any of these entries to the JSON.
 
 [VEP cache setup](https://www.ensembl.org/info/docs/tools/vep/script/vep_cache.html) · [AnnotSV resource setup](https://bigest-icube.fr/AnnotSV/downloads)
 
+### Population frequencies
+
+To annotate additional sources, replace the empty `population_sources` list in the resource JSON. Use one entry per gnomAD release or cohort export. Set `version` to the exact release or snapshot label.
+
+```json
+"population_sources": [
+    {
+        "id": "GNOMAD_LR",
+        "vcf": "refs/gnomad-lr.sv.vcf.gz",
+        "assembly": "GRCh38",
+        "version": "release-and-subset",
+        "frequency_field": "AF",
+        "frequency_kind": "allele_frequency",
+        "count_field": "AC",
+        "count_kind": "allele_count"
+    },
+    {
+        "id": "LOCAL_COHORT",
+        "vcf": "refs/held-out-cohort.vcf.gz",
+        "assembly": "GRCh38",
+        "version": "export-date",
+        "frequency_field": "Frq",
+        "frequency_kind": "case_frequency",
+        "count_field": "Obs",
+        "count_kind": "case_observations"
+    }
+]
+```
+
+Use plain or BGZF-compressed VCFs with reference-matching contig names. Frequency and count fields must be numeric with VCF Number `1`, `A`, or `R`. An omitted field uses `null` and an associated kind of `unknown`. For regional sources, set `contigs` to the covered chromosome names. Use held-out cohort exports when evaluating independent samples.
+
+SVDB 2.12.0 selects a geometric match for supported DEL, INS, DUP, and INV alleles. Sources default to PASS or unfiltered records (`pass_only`) and a 50 bp minimum (`min_sv_size`). The optional `matching` object accepts `overlap` (0.7), `bnd_distance` (2,000 bp), `ins_distance` (50 bp), `ins_svlen_ratio` (0.8), and `ins_seq_similarity` (0). Source IDs start with a letter, allow letters, digits and underscores, and are uppercased in the output.
+
+Each source adds `POP_<ID>_*` INFO fields for match status, frequency, count and source allele. A no-match result has missing frequency. Frequencies retain their allele or case denominators. GENMOD uses the Lund model's existing `gnomad_AF` and `AFRQ` inputs for frequency scoring.
+
 ## Run
 
 ```bash
@@ -50,4 +85,6 @@ Ranks are computed for PASS and unfiltered SVs with VEP consequences. The ranked
 | `samples/<label>/annotsv.tsv` | Native AnnotSV report. |
 | `samples/<label>/breakends.vcf.gz` | Breakend records in a separate indexed VCF. |
 | `samples/<label>/unannotated.vcf.gz` | Indexed VCF of eligible non-breakends without VEP consequences. |
+| `samples/<label>/population.tsv` | One row per ranked variant and population source when configured. |
+| `population_sources/<ID>.json` | Release, checksum, match settings, and preparation counts for each configured source. |
 | `samplesheet.csv` | Published ranked VCF paths for downstream analysis. |

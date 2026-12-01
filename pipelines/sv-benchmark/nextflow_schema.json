@@ -47,6 +47,12 @@
             "type": "boolean",
             "description": "Report additional Truvari POA-refined metrics.",
             "default": false
+        },
+        "coverage_csv": {
+            "type": "string",
+            "description": "Optional downsampling coverage CSV for the depth-versus-F1 report.",
+            "format": "file-path",
+            "exists": true
         }
     },
     "required": [

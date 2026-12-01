@@ -27,6 +27,10 @@ For a targeted or partial-genome run, use `--regions assay.bed` to intersect the
 
 Add `--refine` to report additional POA-refined metrics for candidate regions that Truvari can harmonize.
 
+## Depth versus F1
+
+Add `--coverage_csv results/downsample/coverage.csv` to the benchmark command. The report joins on the callset `label` carried through from [downsampling](../downsample/). A custom coverage CSV needs `label,achieved_depth`, with depth in x coverage and one row per benchmark label. The plot shows individual replicates and uses separate markers for bench and refined F1.
+
 ## Output
 
 | Path under `--outdir` | Contents |
@@ -35,5 +39,6 @@ Add `--refine` to report additional POA-refined metrics for candidate regions th
 | `samples/<label>/benchmark/` | Native summary, parameters, and indexed Truvari TP/FP/FN VCFs. |
 | `samples/<label>/effective.bed` | Benchmark territory after applying the supplied BEDs. |
 | `samples/<label>/assessment.json` | Eligibility counts and refinement status. |
+| `depth_vs_f1.tsv`, `depth_vs_f1.svg` | Joined metrics and achieved depth, plus a plot. Emitted with `--coverage_csv`. |
 
 The TSV computes precision and recall separately from the native counts. For an empty query with eligible truth variants, recall is zero and precision and F1 are blank.
