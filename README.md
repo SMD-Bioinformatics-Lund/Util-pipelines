@@ -26,6 +26,10 @@ Set standard reference paths once in [`conf/references.config`](conf/references.
 
 Pass `-c custom.config` when you need overrides. For example, put `params.fasta = '/refs/alternate.fa'` in that file. Nextflow parameters passed on the command line take precedence over config values. The launch summary lists parameters that differ from the built-in defaults.
 
+## Task temporary files
+
+Each task uses its Nextflow work directory for `TMPDIR`. To use another location, set `env.TMPDIR` in a site config to a writable directory available on every worker and visible inside its container. [Shared config](conf/base.config)
+
 ## Singularity image cache
 
 The `singularity` profile uses automatic mounts and defaults to `/fs2/jakob/containers` for Nextflow images. Set `NXF_SINGULARITY_CACHEDIR` or specify `singularity.cacheDir` in a site config to use another directory shared by the launch host and compute nodes. [Shared config](conf/base.config) · [Nextflow Singularity settings](https://docs.seqera.io/nextflow/container/singularity)
