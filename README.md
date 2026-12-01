@@ -25,3 +25,17 @@ The `slurm` profile defaults worker jobs to `grace-lowest`. The Slurm launch scr
 Set standard reference paths once in [`conf/references.config`](conf/references.config). Each pipeline loads the settings it supports. Use absolute paths accessible from the compute nodes and fill in the resources your workflows use.
 
 Pass `-c custom.config` when you need overrides. For example, put `params.fasta = '/refs/alternate.fa'` in that file. Nextflow parameters passed on the command line take precedence over config values. The launch summary lists parameters that differ from the built-in defaults.
+
+## Singularity image cache
+
+The `singularity` profile uses automatic mounts and stores Nextflow images in `data/singularity` under the launch directory. Use a directory that the launch host and all compute nodes can access. Set `NXF_SINGULARITY_CACHEDIR` or specify `singularity.cacheDir` in a site config to use another directory. [Nextflow Singularity settings](https://docs.seqera.io/nextflow/container/singularity)
+
+Check all module images from this checkout, then stage missing ones on a host with internet access. The check returns status 1 when images are missing.
+
+```bash
+python3 util_pipelines/bin/singularity-cache.py --cache-dir /shared/singularity
+python3 util_pipelines/bin/singularity-cache.py --cache-dir /shared/singularity \
+    --pull-dir /scratch/singularity-stage
+```
+
+The pull step uses `singularity` from your environment and writes complete images to the staging directory. Copy those files into the cache where it is writable, keeping their filenames. Repeating the pull skips files already in the cache or staging directory.

@@ -3,4 +3,5 @@
 .nf-test/
 work/
 results/
+/data/singularity/
 __pycache__/
