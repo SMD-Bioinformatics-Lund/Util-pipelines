@@ -1,0 +1,27 @@
+process LUND_ENRICH {
+    tag { meta.id }
+    label 'process_medium'
+
+    conda 'bioconda::pysam=0.24.1'
+    container 'quay.io/biocontainers/pysam:0.24.1--py312hf5ad864_0'
+
+    input:
+    tuple val(meta), path('variants.vcf'), path('vep.vcf'), path('annotsv.tsv'),
+          path(artefact, stageAs: 'artefact.vcf')
+    path(scripts, stageAs: 'scripts')
+    path(omim, stageAs: 'omim.txt')
+    tuple path(dbvar_del, stageAs: 'dbvar/del'), path(dbvar_dup, stageAs: 'dbvar/dup'),
+          path(dbvar_ins, stageAs: 'dbvar/ins'), path(dbvar_headers, stageAs: 'dbvar/headers.txt')
+
+    output:
+    tuple val(meta), path('annotations.vcf'), emit: vcf
+    tuple val(meta), path('unannotated.vcf.gz'), path('unannotated.vcf.gz.tbi'), emit: unannotated
+
+    script:
+    def extra = [omim ? '--omim omim.txt' : '',
+                 dbvar_del ? '--dbvar dbvar' : '',
+                 artefact ? '--artefact artefact.vcf' : ''].join(' ')
+    """
+    python -B scripts/enrich.py --sample '${meta.sample}' --sex '${meta.sex}' ${extra}
+    """
+}

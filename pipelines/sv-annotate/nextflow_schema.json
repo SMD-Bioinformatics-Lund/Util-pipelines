@@ -1,0 +1,41 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "util-pipelines/sv-annotate parameters",
+    "type": "object",
+    "properties": {
+        "input": {
+            "type": "string",
+            "description": "CSV samplesheet.",
+            "format": "file-path",
+            "exists": true
+        },
+        "outdir": {
+            "type": "string",
+            "description": "Directory for published results.",
+            "format": "directory-path"
+        },
+        "help": {
+            "type": "boolean",
+            "description": "Print command-line help.",
+            "default": false
+        },
+        "fasta": {
+            "type": "string",
+            "description": "Uncompressed reference FASTA with its adjacent .fai.",
+            "format": "file-path",
+            "exists": true
+        },
+        "resources": {
+            "type": "string",
+            "description": "JSON specifying annotation resource paths.",
+            "format": "file-path",
+            "exists": true
+        }
+    },
+    "required": [
+        "input",
+        "outdir",
+        "fasta",
+        "resources"
+    ]
+}

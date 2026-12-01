@@ -1,0 +1,32 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "util-pipelines/downsample samplesheet",
+    "type": "array",
+    "minItems": 1,
+    "items": {
+        "type": "object",
+        "properties": {
+            "sample": {
+                "type": "string",
+                "description": "Sample name.",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$",
+                "meta": "sample"
+            },
+            "label": {
+                "type": "string",
+                "description": "Unique output label, defaulting to sample.",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$",
+                "meta": "label"
+            },
+            "bam": {
+                "type": "string",
+                "description": "Path to the BAM; relative paths are resolved beside the CSV.",
+                "pattern": "^.+\\.bam$"
+            }
+        },
+        "required": [
+            "sample",
+            "bam"
+        ]
+    }
+}

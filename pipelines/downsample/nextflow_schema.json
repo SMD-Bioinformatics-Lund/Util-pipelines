@@ -1,0 +1,51 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "util-pipelines/downsample parameters",
+    "type": "object",
+    "properties": {
+        "input": {
+            "type": "string",
+            "description": "CSV samplesheet.",
+            "format": "file-path",
+            "exists": true
+        },
+        "outdir": {
+            "type": "string",
+            "description": "Directory for published results.",
+            "format": "directory-path"
+        },
+        "help": {
+            "type": "boolean",
+            "description": "Print command-line help.",
+            "default": false
+        },
+        "fractions": {
+            "type": [
+                "string",
+                "number"
+            ],
+            "description": "Comma-separated fractions strictly between 0 and 1.",
+            "default": ""
+        },
+        "depths": {
+            "type": [
+                "string",
+                "number"
+            ],
+            "description": "Comma-separated target mean depths in x coverage.",
+            "default": ""
+        },
+        "seeds": {
+            "type": [
+                "string",
+                "number"
+            ],
+            "description": "Comma-separated nonnegative integer seeds.",
+            "default": "42"
+        }
+    },
+    "required": [
+        "input",
+        "outdir"
+    ]
+}

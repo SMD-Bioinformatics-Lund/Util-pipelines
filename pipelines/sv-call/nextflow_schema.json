@@ -1,0 +1,86 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "util-pipelines/sv-call parameters",
+    "type": "object",
+    "properties": {
+        "input": {
+            "type": "string",
+            "description": "CSV samplesheet.",
+            "format": "file-path",
+            "exists": true
+        },
+        "outdir": {
+            "type": "string",
+            "description": "Directory for published results.",
+            "format": "directory-path"
+        },
+        "help": {
+            "type": "boolean",
+            "description": "Print command-line help.",
+            "default": false
+        },
+        "fasta": {
+            "type": "string",
+            "description": "Uncompressed reference FASTA with its adjacent .fai.",
+            "format": "file-path",
+            "exists": true
+        },
+        "callers": {
+            "type": "string",
+            "description": "Comma-separated callers in merge priority order (sawfish, sniffles2).",
+            "default": "sawfish,sniffles2"
+        },
+        "min_sv_size": {
+            "type": "integer",
+            "description": "Minimum SV size in bp.",
+            "minimum": 1,
+            "default": 50
+        },
+        "sniffles_min_support": {
+            "type": "integer",
+            "description": "Minimum read support for Sniffles2.",
+            "minimum": 1,
+            "default": 3
+        },
+        "sniffles_min_alignment_length": {
+            "type": "integer",
+            "description": "Minimum segment length in bp for Sniffles2.",
+            "minimum": 1,
+            "default": 500
+        },
+        "tandem_repeats": {
+            "type": "string",
+            "description": "Optional tandem repeats BED for Sniffles2.",
+            "format": "file-path",
+            "exists": true
+        },
+        "sawfish_cnv": {
+            "type": "boolean",
+            "description": "Enable depth-based CNV calling in Sawfish.",
+            "default": false
+        },
+        "cnv_expected_xx_cn": {
+            "type": "string",
+            "description": "Expected-copy-number BED for XX samples.",
+            "format": "file-path",
+            "exists": true
+        },
+        "cnv_expected_xy_cn": {
+            "type": "string",
+            "description": "Expected-copy-number BED for XY samples.",
+            "format": "file-path",
+            "exists": true
+        },
+        "cnv_excluded_regions": {
+            "type": "string",
+            "description": "BED of regions excluded from Sawfish CNV discovery.",
+            "format": "file-path",
+            "exists": true
+        }
+    },
+    "required": [
+        "input",
+        "outdir",
+        "fasta"
+    ]
+}

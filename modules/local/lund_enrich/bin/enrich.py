@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Join annotation evidence onto the original alleles for Lund SV scoring."""
+
+import argparse
+from collections import defaultdict
+import gzip
+from pathlib import Path
+
+import pysam
+from pysam import bcftools
+
+from annotsv_join import AnnotSVTable
+
+
+DBVAR_FIELDS = ("dbvar", "dbVar_status", "CLNSIG", "CLNASS", "CLNACC")
+LUND_FIELDS = {
+    "ACMG_class": ("Integer", "AnnotSV ACMG class"),
+    "OMIM_morbid": ("String", "VEP gene overlaps the OMIM morbid gene list"),
+    "HOMHEM": ("String", "Homozygous or hemizygous deletion"),
+    "GQC": ("Integer", "GATK-only genotype quality"),
+    "MANTAPENALTY": ("Integer", "Manta-only SV above 100 kb"),
+}
+
+
+def annotations_by_id(path, fields):
+    with pysam.VariantFile(str(path)) as vcf:
+        rows = {}
+        for record in vcf:
+            if record.id in rows:
+                raise ValueError(f"{path} produced duplicate annotation rows for {record.id}")
+            rows[record.id] = {key: record.info[key] for key in fields if key in record.info}
+        return vcf.header.copy(), rows
+
+
+def add_headers(header, source, fields):
+    for key in fields:
+        if key in source.info and key not in header.info:
+            item = source.info[key]
+            header.info.add(key, item.number, item.type, item.description)
+
+
+def contig_alias(name):
+    name = name.removeprefix("chr")
+    return "MT" if name in ("M", "MT") else name
+
+
+def index_dbvar_bed(source, destination, contigs):
+    aliases = defaultdict(list)
+    for chrom in contigs:
+        aliases[contig_alias(chrom)].append(chrom)
+    with source.open("rb") as probe:
+        compressed = probe.read(2) == b"\x1f\x8b"
+    opener = gzip.open if compressed else open
+    rows = []
+    with opener(source, "rt") as bed:
+        for line in bed:
+            if not line.strip() or line.startswith(("#", "track ", "browser ")):
+                continue
+            row = line.rstrip("\r\n").split("\t")
+            if len(row) < 8 or not 0 <= int(row[1]) <= int(row[2]):
+                raise ValueError(f"Expected eight columns and valid BED coordinates in {source}")
+            matches = [row[0]] if row[0] in contigs else aliases.get(contig_alias(row[0]), [])
+            if len(matches) > 1:
+                raise ValueError(f"Ambiguous dbVar chromosome alias {row[0]}")
+            if matches:
+                row[0] = matches[0]
+                rows.append(row[:8])
+    if not rows:
+        return False
+    rows.sort(key=lambda row: (row[0], int(row[1])))
+    with pysam.BGZFile(str(destination), "w") as bed:
+        for row in rows:
+            bed.write(("\t".join(row) + "\n").encode())
+    pysam.tabix_index(str(destination), preset="bed", force=True)
+    return True
+
+
+def dbvar_annotations(directory, header):
+    header_lines = (directory / "headers.txt").read_text().splitlines()
+    for line in header_lines:
+        if line.startswith("##INFO="):
+            header.add_line(line)
+    annotations = {}
+    for kind, allowed in (("del", {"DEL"}), ("dup", {"DUP", "TDUP"}), ("ins", {"INS"})):
+        bed = Path(f"{kind}.bed.gz")
+        if not index_dbvar_bed(directory / kind, bed, header.contigs):
+            continue
+        out = Path(f"{kind}.annotated.vcf")
+        bcftools.annotate(
+            "-a", str(bed), "-h", str(directory / "headers.txt"), "-c", ",".join(("CHROM", "FROM", "TO", *DBVAR_FIELDS)),
+            "--min-overlap", "0.7", "-Ov", "-o", str(out), "variants.vcf", catch_stdout=False,
+        )
+        with pysam.VariantFile(str(out)) as vcf:
+            for record in vcf:
+                if record.info.get("SVTYPE") in allowed:
+                    annotations[record.id] = {key: record.info[key] for key in DBVAR_FIELDS if key in record.info}
+    return annotations
+
+
+def add_lund_fields(record, sample, sex, csq, csq_fields, morbid, annotsv):
+    symbol = csq_fields["SYMBOL"]
+    transcripts = [entry.split("|") for entry in csq]
+    genes = {fields[symbol] for fields in transcripts if len(fields) > symbol}
+    if morbid.intersection(genes):
+        record.info["OMIM_morbid"] = "yes"
+
+    kind = record.info.get("SVTYPE")
+    if kind in ("DEL", "DUP", "TDUP"):
+        classification = annotsv.lookup(record).get("ACMG_class")
+        if classification is not None:
+            record.info["ACMG_class"] = int(classification)
+    call = record.samples[sample]
+    gt = call.get("GT") or ()
+    if kind == "DEL" and gt and all(a is not None for a in gt):
+        dosage = sum(gt)
+        if record.contig.removeprefix("chr") == "X":
+            loss = (sex in ("1", "M") and dosage > 0) or (sex in ("2", "F") and dosage == 2)
+        else:
+            loss = dosage == 2
+        if loss:
+            record.info["HOMHEM"] = "LOSS"
+
+    callers = str(record.info["set"]).lower() if "set" in record.info else ""
+    recognized = {name for name in ("gatk", "manta", "tiddit") if name in callers}
+    if recognized == {"gatk"}:
+        qs = call.get("QS")
+        if qs not in (None, "."):
+            record.info["GQC"] = int(qs)
+    if recognized == {"manta"} and "SVLEN" in record.info:
+        size = record.info["SVLEN"]
+        if isinstance(size, tuple):
+            size = size[0]
+        if size is not None and abs(size) > 100_000:
+            record.info["MANTAPENALTY"] = 1
+
+
+def enrich(args):
+    annotsv = AnnotSVTable.read("annotsv.tsv")
+    morbid = set(args.omim.read_text().splitlines()) if args.omim else set()
+    vep_header, consequences = annotations_by_id("vep.vcf", ["CSQ"])
+    csq_fields = {}
+    if "CSQ" in vep_header.info:
+        fields = vep_header.info["CSQ"].description.rsplit("Format: ", 1)[-1].split("|")
+        csq_fields = {name: index for index, name in enumerate(fields)}
+    with pysam.VariantFile("variants.vcf") as source:
+        header = source.header.copy()
+        add_headers(header, vep_header, ["CSQ"])
+        if consequences and not {"SYMBOL", "Consequence", "gnomad_AF"} <= csq_fields.keys():
+            raise ValueError("VEP CSQ must include SYMBOL, Consequence and gnomad_AF for the Lund model")
+        for name, (kind, description) in LUND_FIELDS.items():
+            header.info.add(name, 1, kind, description)
+        artefacts = {}
+        if args.artefact:
+            artefact_header, artefacts = annotations_by_id(args.artefact, ["ACOUNT", "AFRQ"])
+            add_headers(header, artefact_header, ["ACOUNT", "AFRQ"])
+        dbvar = dbvar_annotations(args.dbvar, header) if args.dbvar else {}
+
+        with (pysam.VariantFile("annotations.vcf", "w", header=header) as scored,
+              pysam.VariantFile("unannotated.vcf.gz", "wz", header=header) as unannotated):
+            for record in source:
+                csq = consequences.pop(record.id, {}).get("CSQ")
+                record.translate(header)
+                if not csq:
+                    unannotated.write(record)
+                    continue
+                record.info["CSQ"] = csq
+                for field, value in (artefacts.get(record.id, {}) | dbvar.get(record.id, {})).items():
+                    record.info[field] = value
+                transcripts = (csq,) if isinstance(csq, str) else csq
+                add_lund_fields(record, args.sample, args.sex, transcripts, csq_fields, morbid, annotsv)
+                scored.write(record)
+        if consequences:
+            raise ValueError("VEP returned IDs that are absent from its input VCF")
+    pysam.tabix_index("unannotated.vcf.gz", preset="vcf", force=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sample", required=True)
+    parser.add_argument("--sex", required=True)
+    parser.add_argument("--omim", type=Path)
+    parser.add_argument("--dbvar", type=Path)
+    parser.add_argument("--artefact", type=Path)
+    enrich(parser.parse_args())

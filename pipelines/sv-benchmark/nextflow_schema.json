@@ -1,0 +1,59 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "util-pipelines/sv-benchmark parameters",
+    "type": "object",
+    "properties": {
+        "input": {
+            "type": "string",
+            "description": "CSV samplesheet.",
+            "format": "file-path",
+            "exists": true
+        },
+        "outdir": {
+            "type": "string",
+            "description": "Directory for published results.",
+            "format": "directory-path"
+        },
+        "help": {
+            "type": "boolean",
+            "description": "Print command-line help.",
+            "default": false
+        },
+        "fasta": {
+            "type": "string",
+            "description": "Uncompressed reference FASTA with its adjacent .fai.",
+            "format": "file-path",
+            "exists": true
+        },
+        "truth_vcf": {
+            "type": "string",
+            "description": "Single-sample GIAB truth VCF.",
+            "format": "file-path",
+            "exists": true
+        },
+        "truth_bed": {
+            "type": "string",
+            "description": "Confident regions BED from the same GIAB release as the truth VCF.",
+            "format": "file-path",
+            "exists": true
+        },
+        "regions": {
+            "type": "string",
+            "description": "Optional assay BED to intersect with the GIAB confident regions.",
+            "format": "file-path",
+            "exists": true
+        },
+        "refine": {
+            "type": "boolean",
+            "description": "Report additional Truvari POA-refined metrics.",
+            "default": false
+        }
+    },
+    "required": [
+        "input",
+        "outdir",
+        "fasta",
+        "truth_vcf",
+        "truth_bed"
+    ]
+}
