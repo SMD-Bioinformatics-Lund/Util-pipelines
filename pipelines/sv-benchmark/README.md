@@ -4,12 +4,20 @@ Compare SV callsets with GIAB truth using Truvari 5.5.0. The output includes pre
 
 ## Input
 
-Copy the [example CSV](assets/samplesheet.csv) or use the published CSV from [SV calling](../sv-call/). Provide one coordinate-sorted single-sample VCF per row. `sample` must match the query VCF header. Provide a unique `label` when comparing several callsets from the same sample.
+Combine the individual and merged outputs from [SV calling](../sv-call/) into one CSV. Run this from the project directory containing `util_pipelines/`.
+
+```bash
+python3 util_pipelines/bin/sv-benchmark-samplesheet.py \
+    results/sv-call/callsets.csv results/sv-call/samplesheet.csv > benchmark.csv
+```
+
+You can also fill in the [example CSV](assets/samplesheet.csv). Each row describes one coordinate-sorted single-sample VCF, and `sample` must match its header. Use the same `label` for different callers on the same input and a distinct `caller` for each one. The `label` defaults to `sample`. With no `caller`, each label must be unique. `technology` is optional and appears in the metrics table when supplied.
 
 ```csv
-sample,vcf,label
-HG002,calls/HG002-30x.vcf.gz,HG002-30x
-HG002,calls/HG002-15x.vcf.gz,HG002-15x
+sample,label,caller,vcf,technology
+HG002,HG002-30x-sr,manta,calls/manta.vcf.gz,shortread
+HG002,HG002-30x-sr,tiddit,calls/tiddit.vcf.gz,shortread
+HG002,HG002-30x-sr,merged,calls/merged.vcf.gz,shortread
 ```
 
 Use a single-sample GIAB truth VCF and its matching confident-region BED. Every query should be from the same individual as the truth set and use the same reference FASTA. Provide the uncompressed FASTA with its adjacent `.fai`. [NIST GIAB benchmarks](https://www.nist.gov/programs-projects/genome-bottle)
@@ -18,7 +26,7 @@ Use a single-sample GIAB truth VCF and its matching confident-region BED. Every 
 
 ```bash
 nextflow run pipelines/sv-benchmark -profile slurm,singularity \
-    --input samples.csv --fasta refs/GRCh38.fa \
+    --input benchmark.csv --fasta refs/GRCh38.fa \
     --truth_vcf refs/HG002.GIAB.sv.vcf.gz --truth_bed refs/HG002.GIAB.sv.bed \
     --outdir results/sv-benchmark
 ```
@@ -28,7 +36,7 @@ Submit from the project directory containing the `util_pipelines/` checkout. Thi
 ```bash
 mkdir -p slurm_logs
 sbatch util_pipelines/examples/sv-benchmark.slurm.sh \
-    results/sv-call/samplesheet.csv results/sv-benchmark \
+    benchmark.csv results/sv-benchmark \
     --truth_vcf refs/HG002.GIAB.sv.vcf.gz --truth_bed refs/HG002.GIAB.sv.bed
 ```
 
@@ -44,10 +52,8 @@ Add `--coverage_csv results/downsample/coverage.csv` to the benchmark command. T
 
 | Path under `--outdir` | Contents |
 | --- | --- |
-| `metrics.tsv` | Precision, recall, F1, and TP/FP/FN counts per callset and stage. Undefined metrics are blank. |
-| `samples/<label>/benchmark/` | Native summary, parameters, and indexed Truvari TP/FP/FN VCFs. |
-| `samples/<label>/effective.bed` | Benchmark territory after applying the supplied BEDs. |
-| `samples/<label>/assessment.json` | Eligibility counts and refinement status. |
+| `metrics.tsv` | One row per callset and stage, with caller, technology, precision, recall, F1, and TP/FP/FN counts. Undefined metrics are blank. |
+| `callsets/<caller>/<label>/` | Native Truvari output in `benchmark/`, eligibility counts in `assessment.json`, and benchmark territory in `effective.bed`. Rows without a caller use `samples/<label>/`. |
 | `depth_vs_f1.tsv`, `depth_vs_f1.svg` | Joined metrics and achieved depth, plus a plot. Emitted with `--coverage_csv`. |
 
-The TSV computes precision and recall separately from the native counts. For an empty query with eligible truth variants, recall is zero and precision and F1 are blank.
+The TSV computes precision and recall from the native counts and uses Truvari's F1, which can be blank when there are no matches. For an empty query with eligible truth variants, recall is zero and precision and F1 are blank.

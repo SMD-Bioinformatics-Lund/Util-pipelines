@@ -14,9 +14,19 @@
             },
             "label": {
                 "type": "string",
-                "description": "Unique output label, defaulting to sample.",
+                "description": "Callset label, defaulting to sample. Labels may be shared across different callers.",
                 "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$",
                 "meta": "label"
+            },
+            "caller": {
+                "type": "string",
+                "description": "Optional name of the caller or merged callset. The label and caller together identify a row.",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+            },
+            "technology": {
+                "type": "string",
+                "description": "Optional sequencing technology carried through to the metrics table.",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
             },
             "vcf": {
                 "type": "string",

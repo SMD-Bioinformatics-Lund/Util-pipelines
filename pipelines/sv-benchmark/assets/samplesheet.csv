@@ -1,3 +1,4 @@
-sample,vcf,label
-HG002,calls/HG002-30x.vcf.gz,HG002-30x
-HG002,calls/HG002-15x.vcf.gz,HG002-15x
+sample,label,caller,vcf,technology
+HG002,HG002-30x-sr,manta,calls/manta.vcf.gz,shortread
+HG002,HG002-30x-sr,tiddit,calls/tiddit.vcf.gz,shortread
+HG002,HG002-30x-sr,merged,calls/merged.vcf.gz,shortread

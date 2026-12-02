@@ -12,7 +12,8 @@ workflow {
     validateParameters()
     log.info paramsSummaryLog(workflow)
 
-    def rows = readSamplesheet(params.input, file("${projectDir}/assets/schema_input.json"), 'vcf')
+    def rows = readSamplesheet(params.input, file("${projectDir}/assets/schema_input.json"), 'vcf',
+                               'caller', ['technology'])
     def reference = referenceFiles(params.fasta)
     def truth = inputPath(params.truth_vcf, launchDir, '--truth_vcf')
     def confident = inputPath(params.truth_bed, launchDir, '--truth_bed')
@@ -24,8 +25,13 @@ workflow {
                   channel.value(confident), channel.value(regions), channel.value(script), params.refine)
 
     metrics_table = TRUVARI_BENCH.out.metrics
-        .map { it.text }
-        .collectFile(name: 'metrics.tsv', sort: true, seed: 'label\tsample\tstage\tTP-base\tTP-comp\tFP\tFN\tprecision\trecall\tf1\n')
+        .map { meta, metrics ->
+            def caller = meta.caller ?: ''
+            def technology = meta.technology ?: ''
+            metrics.readLines().collect { row -> "${row}\t${caller}\t${technology}\n" }.join()
+        }
+        .collectFile(name: 'metrics.tsv', sort: true,
+                     seed: 'label\tsample\tstage\tTP-base\tTP-comp\tFP\tFN\tprecision\trecall\tf1\tcaller\ttechnology\n')
 
     depth_report = channel.empty()
     if (coverage) {
@@ -42,7 +48,9 @@ workflow {
 
 output {
     benchmarks {
-        path { meta, benchmark, assessment, bed -> "samples/${meta.id}/" }
+        path { meta, benchmark, assessment, bed ->
+            meta.caller ? "callsets/${meta.caller}/${meta.id}/" : "samples/${meta.id}/"
+        }
     }
     metrics {}
     depth_vs_f1 {}

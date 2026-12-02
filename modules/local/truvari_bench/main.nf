@@ -1,5 +1,5 @@
 process TRUVARI_BENCH {
-    tag { meta.id }
+    tag { meta.caller ? "${meta.id}:${meta.caller}" : meta.id }
     label 'process_medium'
 
     conda 'bioconda::truvari=5.5.0=pyhdfd78af_1'
@@ -16,7 +16,7 @@ process TRUVARI_BENCH {
 
     output:
     tuple val(meta), path('benchmark'), path('assessment.json'), path('effective.bed'), emit: results
-    path 'metrics.rows.tsv', emit: metrics
+    tuple val(meta), path('metrics.rows.tsv'), emit: metrics
 
     script:
     def refine_flag = refine ? '--refine' : ''
