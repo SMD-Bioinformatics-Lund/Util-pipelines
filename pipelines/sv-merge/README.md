@@ -25,6 +25,14 @@ The default `--method svdb` uses SVDB 2.12.0 with the [SV calling merge rules](.
 
 Use `--method truvari` for Truvari 5.5.0 or `--method both` to produce both callsets from the same inputs. Truvari requires the matching FASTA and its adjacent `.fai`. It collapses biallelic DEL, INS, INV, and DUP calls of 50–50,000 bp with an alternate genotype and PASS or unfiltered status. Each match to the kept record requires 70% reciprocal overlap, 70% size similarity and, where sequence is available, 70% sequence similarity. Truvari models an insertion's interval using its size. Matching is across callers, keeps the leftmost representative, and leaves breakends as independent records. [Truvari collapse](https://github.com/ACEnglish/truvari/wiki/collapse)
 
+Submit both methods from the project directory containing the `util_pipelines/` checkout. The first two arguments set the caller CSV and results directory. Pass extra Nextflow options after them, such as `--fasta refs/GRCh38.fa`. [Slurm launch script](../../examples/sv-merge.slurm.sh)
+
+```bash
+mkdir -p slurm_logs
+sbatch util_pipelines/examples/sv-merge.slurm.sh \
+    results/sv-call/callsets.csv results/sv-merge-comparison
+```
+
 ```bash
 nextflow run pipelines/sv-merge -profile slurm,singularity \
     --input results/sv-call/callsets.csv --method both \
