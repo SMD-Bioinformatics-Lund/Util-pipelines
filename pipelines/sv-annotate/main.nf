@@ -3,11 +3,14 @@ import groovy.json.JsonSlurper
 include { paramsHelp; paramsSummaryLog; validateParameters } from 'plugin/nf-schema'
 include { inputPath; readSamplesheet; referenceFiles } from '../../subworkflows/local/inputs'
 include { saveRunSettings } from '../../subworkflows/local/run_settings'
+include { QUERY_IDS } from '../../modules/local/query_ids/main'
 include { ANNOTATION_PREPARE } from '../../modules/local/annotation_prepare/main'
 include { VEP_SV } from '../../modules/local/vep/main'
 include { ANNOTSV } from '../../modules/local/annotsv/main'
 include { SVDB_QUERY } from '../../modules/local/svdb_query/main'
 include { LUND_ENRICH } from '../../modules/local/lund_enrich/main'
+include { RANK_MODEL } from '../../modules/local/rank_model/main'
+include { GENMOD_MODELS } from '../../modules/local/genmod_models/main'
 include { GENMOD_SCORE } from '../../modules/local/genmod_score/main'
 include { RANK_EXPORT } from '../../modules/local/rank_export/main'
 include { ANNOTATE_POPULATION } from '../../subworkflows/local/annotate_population'
@@ -26,16 +29,32 @@ workflow {
     def ref = referenceFiles(params.fasta)
     def resources = annotationResources(params.resources)
     def scripts = file("${projectDir}/../../modules/local")
-    def model = file("${projectDir}/assets/sv_rank_model_v5.3.ini")
+    def models = rankModels(params.rank_models)
     def vep_resources = [resources.vep_cache, resources.vep_plugins, resources.vep_synonyms,
                          resources.gnomad_sv, resources.gnomad_index]
+    def model_resources = [
+        vep_pli: resources.vep_pli && resources.vep_plugins.resolve('pLI.pm').toFile().isFile(),
+        genmod_reduced_penetrance: resources.genmod_reduced_penetrance != null,
+        population_frequency_info: resources.population_sources.collect { source, vcf -> source.frequency_info }.findAll()
+    ]
     def enrichment_scripts = ['enrich.py', 'annotsv_join.py'].collect { scripts.resolve("lund_enrich/bin/${it}") }
     def dbvar = ['dbvar_del', 'dbvar_dup', 'dbvar_ins', 'dbvar_headers'].collect { resources[it] ?: [] }
 
-    ANNOTATION_PREPARE(channel.fromList(rows), channel.value(ref[1]),
-                       channel.value(scripts.resolve('annotation_prepare/bin/prepare.py')))
+    RANK_MODEL(channel.fromList(models), channel.value(model_resources),
+               channel.value(scripts.resolve('rank_model/bin/prepare_model.py')))
+    requirements = RANK_MODEL.out.model
+        .map { label, ini, manifest -> new JsonSlurper().parse(manifest.toFile()) }
+        .toList()
+        .map { manifests ->
+            [pli: manifests.any { it.needs_pli }, inheritance: manifests.any { it.needs_inheritance }]
+        }
+
+    QUERY_IDS(channel.fromList(rows), channel.value(scripts.resolve('query_ids/bin/query_ids.py')))
+    ANNOTATION_PREPARE(QUERY_IDS.out.vcf, channel.value(ref[1]),
+                       channel.value(scripts.resolve('annotation_prepare/bin/prepare.py')), requirements)
     variants = ANNOTATION_PREPARE.out.variants
-    VEP_SV(variants, channel.value(ref), channel.value(vep_resources))
+    VEP_SV(variants, channel.value(ref), channel.value(vep_resources),
+           requirements.map { it.pli ? resources.vep_pli : [] })
     ANNOTSV(variants, channel.value(resources.annotsv_db))
 
     annotated = variants.join(VEP_SV.out.vcf, failOnMismatch: true)
@@ -47,7 +66,8 @@ workflow {
         annotated = annotated.map { meta, vcf, vep, annotsv -> tuple(meta, vcf, vep, annotsv, []) }
     }
     LUND_ENRICH(annotated, channel.value(enrichment_scripts),
-                channel.value(resources.omim_morbid ?: []), channel.value(dbvar))
+                channel.value(resources.omim_morbid ?: []), channel.value(dbvar),
+                requirements.map { it.pli })
     scoring_input = LUND_ENRICH.out.vcf
     population_evidence = channel.empty()
     population_manifests = channel.empty()
@@ -57,18 +77,41 @@ workflow {
         population_evidence = ANNOTATE_POPULATION.out.evidence
         population_manifests = ANNOTATE_POPULATION.out.manifests
     }
-    GENMOD_SCORE(scoring_input, channel.value(model))
-    RANK_EXPORT(scoring_input.join(GENMOD_SCORE.out.vcf, failOnMismatch: true),
+    if (resources.genmod_reduced_penetrance) {
+        inheritance = scoring_input.combine(requirements).branch { meta, vcf, required ->
+            modeling: required.inheritance
+                return tuple(meta, vcf)
+            passthrough: true
+                return tuple(meta, vcf)
+        }
+        GENMOD_MODELS(inheritance.modeling, channel.value(resources.genmod_reduced_penetrance),
+                      channel.value(scripts.resolve('genmod_models/bin/model_evidence.py')))
+        scoring_input = inheritance.passthrough.mix(GENMOD_MODELS.out.vcf)
+    }
+
+    rank_input = scoring_input.join(QUERY_IDS.out.identity, failOnMismatch: true)
+        .combine(RANK_MODEL.out.model)
+        .map { meta, vcf, mapping, identity, label, ini, manifest ->
+            tuple(meta + [model: label], vcf, ini, manifest, identity)
+        }
+    GENMOD_SCORE(rank_input.map { meta, vcf, ini, manifest, identity -> tuple(meta, vcf, ini) })
+    export_input = rank_input.map { meta, vcf, ini, manifest, identity -> tuple(meta, vcf, manifest, identity) }
+    RANK_EXPORT(export_input.join(GENMOD_SCORE.out.vcf, failOnMismatch: true),
                 channel.value(scripts.resolve('rank_export/bin/export_ranks.py')))
 
-    rank_rows = RANK_EXPORT.out.ranks.map { meta, vcf, tbi, tsv ->
-        [sample: meta.sample, label: meta.id, vcf: vcf, sex: meta.sex]
+    rank_rows = RANK_EXPORT.out.ranks.map { meta, vcf, tbi, scores, coverage, provenance ->
+        def row = [sample: meta.sample, label: meta.id, vcf: vcf, sex: meta.sex]
+        params.rank_models != null ? row + [model: meta.model] : row
     }
-    rank_details = RANK_EXPORT.out.ranks.map { meta, vcf, tbi, tsv -> tuple(meta.id, tbi, tsv) }
+    rank_details = RANK_EXPORT.out.ranks.map { meta, vcf, tbi, scores, coverage, provenance ->
+        tuple(meta, tbi, scores, coverage, provenance)
+    }
 
     publish:
     ranks = rank_rows
     details = rank_details
+    rank_models = RANK_MODEL.out.model
+    query_ids = QUERY_IDS.out.identity
     breakends = ANNOTATION_PREPARE.out.breakends
     unannotated = LUND_ENRICH.out.unannotated
     annotsv = ANNOTSV.out.tsv
@@ -78,14 +121,20 @@ workflow {
 
 output {
     ranks {
-        path { row -> "samples/${row.label}/" }
+        path { row -> rankingDirectory(row.label, row.model) }
         index {
-            path 'samplesheet.csv'
+            path (params.rank_models != null ? 'rankings.csv' : 'samplesheet.csv')
             header true
         }
     }
     details {
-        path { label, tbi, scores -> "samples/${label}/" }
+        path { meta, tbi, scores, coverage, provenance -> rankingDirectory(meta.id, meta.model) }
+    }
+    rank_models {
+        path { label, ini, manifest -> "rank_models/${label}/" }
+    }
+    query_ids {
+        path { meta, mapping, identity -> "samples/${meta.id}/" }
     }
     breakends {
         path { meta, vcf, tbi -> "samples/${meta.id}/" }
@@ -104,13 +153,73 @@ output {
     }
 }
 
+def rankingDirectory(label, model) {
+    model && params.rank_models != null ? "samples/${label}/models/${model}/" : "samples/${label}/"
+}
+
+def rankModels(value) {
+    def presets = [
+        lund: [
+            source: "${projectDir}/assets/sv_rank_model_v5.3.ini".toString(),
+            sha256: '541c9a9d5cb7677cae6a1d55912298858733c3d80bd34ed2ee3c077cb3ca4478'
+        ],
+        stockholm: [
+            source: 'https://raw.githubusercontent.com/Clinical-Genomics/reference-files/1b19127064b554727754e18976fbfaf0051d04f7/nallo/rank_model/grch38_rank_model_svs_-v1.1-.ini',
+            sha256: 'f45f4326ef43e9498bd7140ac981b925c10f58aaf6b68dc0d6f075f8a8c3d60e'
+        ]
+    ]
+    def base = launchDir
+    def names = value == null ? ['lund'] : value.split(',').collect { it.trim() }
+    def raw
+    if (names && names.every { it in presets }) {
+        raw = names.collect { [label: it, preset: it] }
+    } else if (value.toLowerCase(Locale.ROOT).endsWith('.ini')) {
+        raw = [[label: 'custom', ini: value]]
+    } else {
+        def config = inputPath(value, launchDir, '--rank_models (presets, a GENMOD INI or a model JSON)')
+        base = config.parent
+        raw = new JsonSlurper().parse(config.toFile())
+    }
+    if (!(raw instanceof List) || !raw) {
+        error '--rank_models JSON must be a nonempty array of scoring configurations'
+    }
+
+    def labels = [] as Set
+    raw.collect { entry ->
+        if (!(entry instanceof Map) || entry.keySet() - ['label', 'preset', 'ini', 'disable_categories']) {
+            error 'Rank configurations support label, preset or ini, and disable_categories'
+        }
+        def label = entry.label
+        if (!(label instanceof String) || !(label ==~ /[A-Za-z0-9][A-Za-z0-9_.-]{0,62}/) || !labels.add(label)) {
+            error 'Rank configuration labels must be unique and contain up to 63 letters, digits, dots, underscores or hyphens'
+        }
+        if (entry.containsKey('preset') == entry.containsKey('ini') ||
+                (entry.containsKey('preset') && !(entry.preset in presets)) ||
+                (entry.containsKey('ini') && !(entry.ini instanceof String))) {
+            error "Rank configuration '${label}' needs a lund or stockholm preset or a path in ini"
+        }
+        def disabled = entry.get('disable_categories', [])
+        if (!(disabled instanceof List) || disabled.any { !(it instanceof String) || !it.trim() } ||
+                disabled.toSet().size() != disabled.size()) {
+            error "disable_categories for '${label}' must be an array of unique category names"
+        }
+        def model = [label: label, disable_categories: disabled]
+        if (entry.preset) {
+            def spec = presets[entry.preset]
+            return tuple(model + spec + [preset: entry.preset], file(spec.source, checkIfExists: true))
+        }
+        def ini = inputPath(entry.ini, base, "INI for rank configuration '${label}'")
+        tuple(model + [source: ini.toString()], ini)
+    }
+}
+
 def annotationResources(value) {
     def config = inputPath(value, launchDir, '--resources')
     def resources = new JsonSlurper().parse(config.toFile())
     def directories = ['vep_cache', 'vep_plugins', 'annotsv_db']
     def required = directories + ['vep_synonyms', 'gnomad_sv']
     def dbvar = ['dbvar_del', 'dbvar_dup', 'dbvar_ins', 'dbvar_headers']
-    def optional = dbvar + ['omim_morbid', 'artefact_vcf']
+    def optional = dbvar + ['omim_morbid', 'artefact_vcf', 'vep_pli', 'genmod_reduced_penetrance']
     if (!(resources instanceof Map) || !resources.keySet().every { it in (required + optional + 'population_sources') }) {
         error '--resources must be a JSON object with the keys documented in the annotation README'
     }
@@ -130,6 +239,7 @@ def populationInputs(sources, base) {
         error 'population_sources must be a list of source objects'
     }
     def names = [] as Set
+    def frequency_keys = [] as Set
     sources.collect { source ->
         if (!(source instanceof Map) || !(source.id instanceof String) || !(source.id ==~ /[A-Za-z][A-Za-z0-9_]{0,47}/)) {
             error 'Population source ids must start with a letter and use only letters, digits and underscores (up to 48 characters)'
@@ -140,6 +250,10 @@ def populationInputs(sources, base) {
         }
         if (!(source.vcf instanceof String)) {
             error "Population source '${id}' requires a VCF path"
+        }
+        if (source.frequency_info != null &&
+                (!(source.frequency_info instanceof String) || !frequency_keys.add(source.frequency_info))) {
+            error "Population source '${id}' requires a unique frequency_info name"
         }
         def vcf = inputPath(source.vcf, base, "population VCF for ${id}")
         def settings = source.findAll { key, value -> key != 'vcf' } + [id: id]

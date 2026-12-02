@@ -10,11 +10,12 @@ import pysam
 RESET_INFO = {
     "CSQ", "ACMG_class", "OMIM_morbid", "HOMHEM", "GQC", "MANTAPENALTY",
     "ACOUNT", "AFRQ", "dbvar", "dbVar_status", "CLNSIG", "CLNASS", "CLNACC",
-    "RankScore", "RankResult", "RankScorePop", "GeneticModel", "LR_ANNOTATION_STATUS",
+    "RankScore", "RankResult", "RankScorePop", "RankScoreNormalized", "RankScoreMinMax",
+    "GeneticModel", "LR_ANNOTATION_STATUS",
 }
 
 
-def prepare(sample):
+def prepare(sample, pli, inheritance):
     with Path("reference.fa.fai").open() as fai:
         lengths = {row[0]: int(row[1]) for row in (line.split("\t") for line in fai)}
     with pysam.VariantFile("input.vcf") as source:
@@ -24,17 +25,21 @@ def prepare(sample):
             if contig not in lengths or item.length not in (None, lengths[contig]):
                 raise ValueError(f"VCF and reference disagree for contig {contig}")
         header = source.header.copy()
+        reset_info = RESET_INFO.copy()
+        if pli:
+            reset_info.add("most_severe_pli")
+        if inheritance:
+            reset_info.update(("Annotation", "GeneticModels", "ModelScore", "Compounds"))
         clear = [key for key in header.info
-                 if key in RESET_INFO or key.startswith(("POP_", "LR_GIAB_"))]
+                 if key in reset_info or key.startswith(("POP_", "LR_GIAB_"))]
         for key in clear:
             header.info.remove_header(key)
         if "SVTYPE" not in header.info:
             header.info.add("SVTYPE", 1, "String", "Structural variant type")
 
-        seen = set()
         with (pysam.VariantFile("variants.vcf", "w", header=header) as variants,
               pysam.VariantFile("breakends.vcf.gz", "wz", header=header) as breakends):
-            for number, record in enumerate(source, 1):
+            for record in source:
                 if record.contig not in lengths or not 0 <= record.start < record.stop <= lengths[record.contig]:
                     raise ValueError(f"Record outside the reference at {record.contig}:{record.pos}")
                 if len(record.alts or ()) != 1:
@@ -55,10 +60,6 @@ def prepare(sample):
                     if key in record.info:
                         del record.info[key]
                 record.translate(header)
-                record.id = record.id or f"ANN_{number}"
-                if record.id in seen:
-                    raise ValueError(f"Duplicate VCF ID {record.id}; IDs must be unique for annotation")
-                seen.add(record.id)
                 if not kind:
                     if is_breakend:
                         kind = "BND"
@@ -75,4 +76,7 @@ def prepare(sample):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sample", required=True)
-    prepare(parser.parse_args().sample)
+    parser.add_argument("--refresh-pli", action="store_true")
+    parser.add_argument("--refresh-inheritance", action="store_true")
+    args = parser.parse_args()
+    prepare(args.sample, args.refresh_pli, args.refresh_inheritance)

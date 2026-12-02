@@ -1,10 +1,12 @@
 # SV annotation and ranking
 
-Annotate GRCh38 SVs with Ensembl VEP 115.2 and AnnotSV 3.5.9, then run GENMOD 3.9 with the bundled Lund SV rank model v5.3.
+Annotate GRCh38 SVs with Ensembl VEP 115.2 and AnnotSV 3.5.9. GENMOD 3.9 can score the annotated calls with Lund, Stockholm or a custom model.
 
 ## Input
 
 Use the [example CSV](assets/samplesheet.csv) or the published `samplesheet.csv` from [SV calling](../sv-call/). Provide one coordinate-sorted, biallelic, single-sample VCF per row. `sample` must match its VCF header and `vcf` can be a plain or BGZF-compressed VCF. An optional unique `label` defaults to `sample`. Set `sex` to `1` or `M` for XY, `2` or `F` for XX, or `0` for unknown.
+
+Annotation and benchmarking use the same [VCF ID check](../sv-benchmark/#input). Use the same frozen input VCF for both workflows to join GIAB decisions to scores.
 
 ```csv
 sample,vcf,sex
@@ -62,9 +64,9 @@ To annotate additional sources, replace the empty `population_sources` list in t
 
 Use plain or BGZF-compressed VCFs with reference-matching contig names. Frequency and count fields must be numeric with VCF Number `1`, `A`, or `R`. An omitted field uses `null` and an associated kind of `unknown`. For regional sources, set `contigs` to the covered chromosome names. Use held-out cohort exports when evaluating independent samples.
 
-SVDB 2.12.0 selects a geometric match for supported DEL, INS, DUP, and INV alleles. Sources default to PASS or unfiltered records (`pass_only`) and a 50 bp minimum (`min_sv_size`). The optional `matching` object accepts `overlap` (0.7), `bnd_distance` (2,000 bp), `ins_distance` (50 bp), `ins_svlen_ratio` (0.8), and `ins_seq_similarity` (0). Source IDs start with a letter, allow letters, digits and underscores, and are uppercased in the output.
+SVDB 2.12.2 selects a geometric match for supported DEL, INS, DUP, and INV alleles. Sources default to PASS or unfiltered records (`pass_only`) and a 50 bp minimum (`min_sv_size`). The optional `matching` object accepts `overlap` (0.7), `bnd_distance` (2,000 bp), `ins_distance` (50 bp), `ins_svlen_ratio` (0.8), and `ins_seq_similarity` (0). Source IDs start with a letter, allow letters, digits and underscores, and are uppercased in the output.
 
-Each source adds `POP_<ID>_*` INFO fields for match status, frequency, count and source allele. A no-match result has missing frequency. Frequencies retain their allele or case denominators. GENMOD uses the Lund model's existing `gnomad_AF` and `AFRQ` inputs for frequency scoring.
+Each source adds `POP_<ID>_*` INFO fields for match status, frequency, count and source allele. A no-match result has missing frequency. Optionally set `frequency_info` to copy a matched frequency to the INFO name expected by a rank model. Each alias must be unique and available in the output header. Lund uses its existing VEP `gnomad_AF` and `AFRQ` inputs.
 
 ## Run
 
@@ -74,6 +76,35 @@ nextflow run pipelines/sv-annotate -profile slurm,singularity \
     --resources annotation.json --outdir results/sv-annotate
 ```
 
+### Select models and categories
+
+The default is the bundled Lund INI, named v5.3 with internal version 5.1. Use `--rank_models lund,stockholm` to score both presets in one run. The Stockholm preset stages the pinned Clinical Genomics Nallo v1.1 SV INI from GitHub and verifies its checksum. Use `--rank_models custom.ini` for one local model, including an offline copy of the Stockholm INI. [Lund INI](assets/sv_rank_model_v5.3.ini) · [Stockholm INI](https://github.com/Clinical-Genomics/reference-files/blob/1b19127064b554727754e18976fbfaf0051d04f7/nallo/rank_model/grch38_rank_model_svs_-v1.1-.ini)
+
+To combine custom models and presets or disable categories, pass a JSON file as `--rank_models models.json`. Use a unique `label` for each output and either `preset` or `ini`. Relative INI paths resolve beside the JSON. Category names are case-sensitive and come from the selected INI's `[Categories]` section.
+
+```json
+[
+    {"label": "lund", "preset": "lund"},
+    {"label": "stockholm", "preset": "stockholm"},
+    {"label": "stockholm-no-af", "preset": "stockholm", "disable_categories": ["allele_frequency"]},
+    {"label": "custom", "ini": "custom-genmod.ini"}
+]
+```
+
+Each configuration scores the same eligible alleles. Disabling a category removes its rules from that run's effective INI. GENMOD validates the remaining INFO and CSQ fields, so a custom INI can use VCF fields supplied by the input or the annotation stages.
+
+### Stockholm resources
+
+The Stockholm preset uses the shared annotation resources above. The enabled categories determine which additional resources it requires.
+
+| Category | Additional resources |
+| --- | --- |
+| `allele_frequency` | Three `population_sources` entries. Set `frequency_info` to `gnomad_af` and `colorsdb_af` for allele frequency, and to `clinical_genomics_loqusFrq` for case frequency. Each entry specifies its own snapshot and the corresponding `frequency_field`. |
+| `gene_intolerance_prediction` | `vep_pli` points to the pLI values TSV. Put `pLI.pm` for your VEP release in `vep_plugins`. The workflow adds the highest transcript pLI rounded to two decimal places. |
+| `inheritance_models` | `genmod_reduced_penetrance` points to the gene list consumed by GENMOD. Each single-sample VCF is modeled as a proband with PED phenotype 2 and the sex from the samplesheet. |
+
+Mapped Stockholm frequency sources default to 70% reciprocal overlap, 1 kb breakend distance, 100 bp insertion distance and a 0.5 insertion length ratio. Supply per-source `matching` settings to reproduce a particular run or test other policies. A source's matching status stays available in `population.tsv`. The workflow exports base GENMOD scores for the singleton comparison. [Nallo matching defaults](https://github.com/genomic-medicine-sweden/nallo/blob/0.13.0/nextflow.config) · [Nallo inheritance stages](https://github.com/genomic-medicine-sweden/nallo/blob/0.13.0/subworkflows/local/rank_variants/main.nf)
+
 ## Output
 
 Ranks are computed for PASS and unfiltered SVs with VEP consequences. The ranked VCF retains the input alleles and genotypes, with `RankScore` and `RankResult` added to INFO.
@@ -81,10 +112,15 @@ Ranks are computed for PASS and unfiltered SVs with VEP consequences. The ranked
 | Path under `--outdir` | Contents |
 | --- | --- |
 | `samples/<label>/ranked.vcf.gz` | Coordinate-sorted annotated VCF and adjacent Tabix index. |
-| `samples/<label>/ranked.tsv` | Variants in decreasing score order with component scores. |
+| `samples/<label>/ranked.tsv` | Variants in decreasing score order, with the original component vector and one column per named category. |
+| `samples/<label>/rank_coverage.tsv`, `ranking.json` | INFO and CSQ coverage, disabled categories, and checksums linking scores to the effective model and frozen query. |
+| `samples/<label>/query_ids.tsv`, `query_identity.json` | Original and effective allele IDs in input order and a checksum of the prepared callset. |
 | `samples/<label>/annotsv.tsv` | Native AnnotSV report. |
 | `samples/<label>/breakends.vcf.gz` | Breakend records in a separate indexed VCF. |
 | `samples/<label>/unannotated.vcf.gz` | Indexed VCF of eligible non-breakends without VEP consequences. |
 | `samples/<label>/population.tsv` | One row per ranked variant and population source when configured. |
 | `population_sources/<ID>.json` | Release, checksum, match settings, and preparation counts for each configured source. |
+| `rank_models/<model>/rank_model.ini`, `model.json` | Effective configuration, source and effective model checksums, and enabled and disabled categories. |
 | `samplesheet.csv` | Published ranked VCF paths for downstream analysis. |
+
+With an explicit `--rank_models` selection, the rank files are under `samples/<label>/models/<model>/` and `rankings.csv` lists the VCFs with their model labels. Select one model's rows when using that index as a downstream samplesheet. The [GIAB rank report](../sv-benchmark/#compare-rank-scores) reads saved score tables and benchmark decisions.

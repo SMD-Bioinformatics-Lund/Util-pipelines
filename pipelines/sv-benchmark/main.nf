@@ -1,6 +1,7 @@
 include { paramsHelp; paramsSummaryLog; validateParameters } from 'plugin/nf-schema'
 include { inputPath; readSamplesheet; referenceFiles } from '../../subworkflows/local/inputs'
 include { saveRunSettings } from '../../subworkflows/local/run_settings'
+include { QUERY_IDS } from '../../modules/local/query_ids/main'
 include { TRUVARI_BENCH } from '../../modules/local/truvari_bench/main'
 include { TRUVARI_STRATIFY } from '../../modules/local/truvari_stratify/main'
 include { BENCHMARK_REPORT } from '../../modules/local/benchmark_report/main'
@@ -23,10 +24,12 @@ workflow {
     def regions = params.regions ? inputPath(params.regions, launchDir, '--regions') : []
     def coverage = params.coverage_csv ? inputPath(params.coverage_csv, launchDir, '--coverage_csv') : null
     def tracks = params.giab_stratify ? giabTracks() : [:]
-    def script = file("${projectDir}/../../modules/local/truvari_bench/bin/benchmark.py")
+    def scripts = file("${projectDir}/../../modules/local")
+    QUERY_IDS(channel.fromList(rows), channel.value(scripts.resolve('query_ids/bin/query_ids.py')))
 
-    TRUVARI_BENCH(channel.fromList(rows), channel.value(reference), channel.value(truth),
-                  channel.value(confident), channel.value(regions), channel.value(script), params.refine)
+    TRUVARI_BENCH(QUERY_IDS.out.vcf, channel.value(reference), channel.value(truth),
+                  channel.value(confident), channel.value(regions),
+                  channel.value(scripts.resolve('truvari_bench/bin/benchmark.py')), params.refine)
 
     def has_settings = rows.any { meta, vcf -> meta.settings }
     def metric_header = 'label\tsample\tstage\tTP-base\tTP-comp\tFP\tFN\tprecision\trecall\tf1\tcaller\ttechnology'
@@ -63,6 +66,7 @@ workflow {
 
     publish:
     benchmarks = TRUVARI_BENCH.out.results
+    query_ids = QUERY_IDS.out.identity
     metrics = metrics_table
     metrics_by_type_size = TRUVARI_STRATIFY.out.metrics
     metrics_by_giab_stratum = TRUVARI_STRATIFY.out.giab
@@ -72,10 +76,10 @@ workflow {
 
 output {
     benchmarks {
-        path { meta, benchmark, assessment, bed ->
-            def prefix = meta.settings ? "settings/${meta.settings}/" : ''
-            prefix + (meta.caller ? "callsets/${meta.caller}/${meta.id}/" : "samples/${meta.id}/")
-        }
+        path { meta, benchmark, assessment, bed -> benchmarkDirectory(meta) }
+    }
+    query_ids {
+        path { meta, mapping, identity -> benchmarkDirectory(meta) }
     }
     metrics {}
     metrics_by_type_size {}
@@ -88,6 +92,11 @@ output {
     plots {
         enabled (params.plots)
     }
+}
+
+def benchmarkDirectory(meta) {
+    def prefix = meta.settings ? "settings/${meta.settings}/" : ''
+    prefix + (meta.caller ? "callsets/${meta.caller}/${meta.id}/" : "samples/${meta.id}/")
 }
 
 def giabTracks() {

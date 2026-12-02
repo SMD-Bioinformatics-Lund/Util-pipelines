@@ -30,6 +30,10 @@
             "description": "JSON specifying annotation resource paths.",
             "format": "file-path",
             "exists": true
+        },
+        "rank_models": {
+            "type": "string",
+            "description": "Comma-separated lund and stockholm presets, a GENMOD INI path or a JSON file of scoring configurations. Defaults to Lund."
         }
     },
     "required": [

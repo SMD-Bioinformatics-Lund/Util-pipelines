@@ -19,7 +19,7 @@ nextflow run pipelines/sv-merge -profile slurm,singularity \
     --input results/sv-call/callsets.csv --outdir results/sv-merge
 ```
 
-The default `--method svdb` uses SVDB 2.12.0 with the [SV calling merge rules](../sv-call/#merging). Its caller priority is Sawfish, Sniffles2 for HiFi and Manta, TIDDIT, GATK for short reads. Override it with `--priority` and a list covering all input callers. Each label gets `vcf/<label>/merged.vcf.gz` and its Tabix index.
+The default `--method svdb` uses SVDB 2.12.2. The highest-priority caller in a cluster supplies the representative allele and its breakpoints. The default priority is Sawfish, Sniffles2 for HiFi and Manta, TIDDIT, GATK for short reads. Override it with `--priority` and a list covering all input callers. Each label gets `vcf/<label>/merged.vcf.gz` and its Tabix index. [SV calling merge rules](../sv-call/#merging)
 
 ## Compare with Truvari
 

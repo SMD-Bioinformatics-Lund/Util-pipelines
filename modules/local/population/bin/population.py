@@ -20,6 +20,9 @@ SUPPORTED_TYPES = {"DEL", "INS", "DUP", "INV"}
 LITERAL = re.compile(r"[ACGTN]+", re.IGNORECASE)
 DEFAULT_MATCHING = {"overlap": 0.7, "bnd_distance": 2000, "ins_distance": 50,
                     "ins_svlen_ratio": 0.8, "ins_seq_similarity": 0.0}
+STOCKHOLM_FREQUENCIES = {"gnomad_af": "allele_frequency", "colorsdb_af": "allele_frequency",
+                         "clinical_genomics_loqusFrq": "case_frequency"}
+STOCKHOLM_MATCHING = {"bnd_distance": 1000, "ins_distance": 100, "ins_svlen_ratio": 0.5}
 INFO_FIELDS = {
     "STATUS": ("String", "Population match status"),
     "FREQ": ("Float", "Frequency of the selected source allele"),
@@ -32,7 +35,7 @@ INFO_FIELDS = {
 def source_config(path):
     source = json.loads(path.read_text())
     allowed = {"id", "assembly", "version", "frequency_field", "count_field", "frequency_kind",
-               "count_kind", "pass_only", "min_sv_size", "contigs", "matching"}
+               "count_kind", "pass_only", "min_sv_size", "contigs", "matching", "frequency_info"}
     unknown = source.keys() - allowed
     if unknown:
         raise ValueError(f"Unknown population source keys: {', '.join(sorted(unknown))}")
@@ -51,6 +54,15 @@ def source_config(path):
         if source.get(kind) not in kinds or (source[field] is None and source[kind] != "unknown"):
             raise ValueError(f"Specify a valid {kind}, using unknown for an omitted field")
 
+    alias = source.get("frequency_info")
+    if alias is not None:
+        if (not isinstance(alias, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", alias)
+                or alias.startswith("POP_") or not source["frequency_field"]):
+            raise ValueError("frequency_info needs a new VCF INFO name and a numeric frequency_field")
+        kind = STOCKHOLM_FREQUENCIES.get(alias)
+        if kind and source["frequency_kind"] != kind:
+            raise ValueError(f"{alias} requires frequency_kind {kind}")
+
     source.setdefault("min_sv_size", 50)
     source.setdefault("pass_only", True)
     if type(source["min_sv_size"]) is not int or source["min_sv_size"] < 1 or type(source["pass_only"]) is not bool:
@@ -64,7 +76,7 @@ def source_config(path):
     overrides = source.get("matching", {})
     if not isinstance(overrides, dict) or overrides.keys() - DEFAULT_MATCHING.keys():
         raise ValueError("Unknown population matching option")
-    matching = DEFAULT_MATCHING | overrides
+    matching = DEFAULT_MATCHING | (STOCKHOLM_MATCHING if alias in STOCKHOLM_FREQUENCIES else {}) | overrides
     for key, value in matching.items():
         valid = (type(value) is int and value >= 0 if key.endswith("distance")
                  else type(value) in (float, int) and 0 <= value <= 1)
@@ -255,6 +267,11 @@ def apply_annotations():
         for field, (kind, description) in INFO_FIELDS.items():
             definition = {"FREQ": source["frequency_kind"], "COUNT": source["count_kind"]}.get(field, name)
             header.info.add(f"POP_{name}_{field}", 1, kind, f"{description} ({definition})")
+        alias = source.get("frequency_info")
+        if alias:
+            if alias in header.info:
+                raise ValueError(f"Population source {name} would overwrite INFO/{alias}")
+            header.info.add(alias, 1, "Float", f"{source['frequency_kind']} from {name}")
         sources.append((source, matches, directory / "lookup.sqlite"))
 
     with (pysam.VariantFile("population.vcf", "w", header=header) as output,
@@ -266,12 +283,15 @@ def apply_annotations():
             record.translate(header)
         for source, matches, lookup in sources:
             name = source["id"]
+            alias = source.get("frequency_info")
             with closing(sqlite3.connect(f"file:{lookup}?mode=ro", uri=True)) as db:
                 for index, (record, item) in enumerate(zip(records, events), 1):
                     evidence = source_value(item, record.contig, source, matches.get(index), db)
                     for field, value in evidence.items():
                         if value is not None:
                             record.info[f"POP_{name}_{field}"] = quote(value, safe="._-") if field == "ID" else value
+                    if alias and evidence.get("FREQ") is not None:
+                        record.info[alias] = evidence["FREQ"]
                     writer.writerow([record.contig, record.pos, record.id, name, source["version"],
                                      source["frequency_kind"], source["count_kind"], evidence["STATUS"],
                                      *(evidence.get(field) for field in ("FREQ", "COUNT", "ID", "ALLELE"))])

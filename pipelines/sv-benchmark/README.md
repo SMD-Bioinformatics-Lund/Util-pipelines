@@ -22,6 +22,8 @@ HG002,HG002-30x-sr,merged,calls/merged.vcf.gz,shortread
 
 Use a single-sample GIAB truth VCF and its matching confident-region BED. Every query should be from the same individual as the truth set and use the same reference FASTA. Provide the uncompressed FASTA with its adjacent `.fai`. [NIST GIAB benchmarks](https://www.nist.gov/programs-projects/genome-bottle)
 
+Both benchmarking and [SV annotation](../sv-annotate/) preserve existing unique query VCF IDs and assign deterministic IDs when the original ID is missing or repeated. Each publishes a `query_ids.tsv` mapping and `query_identity.json` checksum. The ID check runs before filtering and symbolic deletion resolution.
+
 ## Run
 
 ```bash
@@ -73,6 +75,28 @@ segdup,refs/GRCh38_segdups.bed.gz
 ```
 
 A call contributes to each stratum that overlaps its reference span or insertion anchor. Precision uses query calls and recall uses truth calls. Strata can overlap.
+
+## Compare rank scores
+
+Run the report after benchmarking and ranking the same frozen query VCF. Pass a CSV with one row per callset and model. All paths resolve relative to the CSV. The benchmark path points to the directory containing Truvari's `summary.json` and query-side VCFs. `technology`, `caller` and `settings` are optional callset metadata.
+
+```csv
+callset,technology,caller,settings,query_vcf,benchmark,model,ranked_tsv
+HG002,hifi,merged,,calls/merged.vcf.gz,bench/callsets/merged/HG002/benchmark,lund,annot/samples/HG002/models/lund/ranked.tsv
+HG002,hifi,merged,,calls/merged.vcf.gz,bench/callsets/merged/HG002/benchmark,stockholm,annot/samples/HG002/models/stockholm/ranked.tsv
+```
+
+```bash
+python3 bin/sv-giab-rank-report.py --input giab-ranks.csv --outdir results/giab-ranks --top-k 50
+```
+
+The report checks the query checksums when available and reconciles TP and FP counts to Truvari's primary `bench` summary. It works with a single model and can reuse the saved benchmark for subsequent comparisons.
+
+| Report | Contents |
+| --- | --- |
+| `giab_rank_alleles.tsv` | Query-side TP, FP or unassessed label, per-allele scores, named contributions and tie-aware rank intervals. Missing scores have blank rank fields. |
+| `giab_rank_summary.tsv` | Counts, score percentiles and definite and possible top-K counts by callset, SV type, size and benchmark outcome. The top-K position is within the whole ranked callset for each model. |
+| `giab_rank_comparisons.tsv` | Pairwise top-K overlap on alleles scored by both models. Possible overlap includes every candidate tied at the cutoff. |
 
 ## Output
 

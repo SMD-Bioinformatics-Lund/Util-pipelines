@@ -12,6 +12,7 @@ process LUND_ENRICH {
     path(omim, stageAs: 'omim.txt')
     tuple path(dbvar_del, stageAs: 'dbvar/del'), path(dbvar_dup, stageAs: 'dbvar/dup'),
           path(dbvar_ins, stageAs: 'dbvar/ins'), path(dbvar_headers, stageAs: 'dbvar/headers.txt')
+    val pli
 
     output:
     tuple val(meta), path('annotations.vcf'), emit: vcf
@@ -20,7 +21,8 @@ process LUND_ENRICH {
     script:
     def extra = [omim ? '--omim omim.txt' : '',
                  dbvar_del ? '--dbvar dbvar' : '',
-                 artefact ? '--artefact artefact.vcf' : ''].join(' ')
+                 artefact ? '--artefact artefact.vcf' : '',
+                 pli ? '--pli' : ''].join(' ')
     """
     python -B enrich.py --sample '${meta.sample}' --sex '${meta.sex}' ${extra}
     """

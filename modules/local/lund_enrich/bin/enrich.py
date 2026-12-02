@@ -4,6 +4,7 @@
 import argparse
 from collections import defaultdict
 import gzip
+import math
 from pathlib import Path
 
 import pysam
@@ -136,6 +137,19 @@ def add_lund_fields(record, sample, sex, csq, csq_fields, morbid, annotsv):
             record.info["MANTAPENALTY"] = 1
 
 
+def add_pli(record, transcripts, index):
+    values = []
+    for transcript in transcripts:
+        fields = transcript.split("|")
+        if index < len(fields) and fields[index] not in ("", "."):
+            value = float(fields[index])
+            if not math.isfinite(value) or not 0 <= value <= 1:
+                raise ValueError(f"VEP pLI_gene_value must be between 0 and 1 for {record.id}")
+            values.append(value)
+    if values:
+        record.info["most_severe_pli"] = round(max(values), 2)
+
+
 def enrich(args):
     annotsv = AnnotSVTable.read("annotsv.tsv")
     morbid = set(args.omim.read_text().splitlines()) if args.omim else set()
@@ -150,7 +164,14 @@ def enrich(args):
         if consequences and not {"SYMBOL", "Consequence", "gnomad_AF"} <= csq_fields.keys():
             raise ValueError("VEP CSQ must include SYMBOL, Consequence and gnomad_AF for the Lund model")
         if "CSQ" not in header.info:
-            header.info.add("CSQ", ".", "String", "VEP annotations. Format: Allele|Consequence|SYMBOL|gnomad_AF")
+            fields = "Allele|Consequence|SYMBOL|gnomad_AF"
+            if args.pli:
+                fields += "|pLI_gene_value"
+            header.info.add("CSQ", ".", "String", "VEP annotations. Format: " + fields)
+        if args.pli:
+            if consequences and "pLI_gene_value" not in csq_fields:
+                raise ValueError("VEP CSQ must include pLI_gene_value for the enabled rank model")
+            header.info.add("most_severe_pli", 1, "Float", "Highest transcript pLI rounded to two decimals")
         artefacts = {}
         if args.artefact:
             artefact_header, artefacts = annotations_by_id(args.artefact, ["ACOUNT", "AFRQ"])
@@ -173,6 +194,8 @@ def enrich(args):
                     record.info[field] = value
                 transcripts = (csq,) if isinstance(csq, str) else csq
                 add_lund_fields(record, args.sample, args.sex, transcripts, csq_fields, morbid, annotsv)
+                if args.pli:
+                    add_pli(record, transcripts, csq_fields["pLI_gene_value"])
                 scored.write(record)
         if consequences:
             raise ValueError("VEP returned IDs that are absent from its input VCF")
@@ -186,4 +209,5 @@ if __name__ == "__main__":
     parser.add_argument("--omim", type=Path)
     parser.add_argument("--dbvar", type=Path)
     parser.add_argument("--artefact", type=Path)
+    parser.add_argument("--pli", action="store_true")
     enrich(parser.parse_args())

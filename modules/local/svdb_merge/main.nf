@@ -2,8 +2,8 @@ process SVDB_MERGE {
     tag { meta.id }
     label 'process_medium'
 
-    conda 'bioconda::svdb=2.12.0'
-    container 'quay.io/biocontainers/svdb:2.12.0--py312hfcd9dac_0'
+    conda 'bioconda::svdb=2.12.2'
+    container 'quay.io/biocontainers/svdb:2.12.2--py312hfcd9dac_0'
 
     input:
     tuple val(meta), val(callers), path(vcfs)

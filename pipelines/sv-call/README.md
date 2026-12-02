@@ -118,9 +118,9 @@ Use models compatible with the GATK version and reference, with `--gcnv_allosoma
 
 ## Merging
 
-`--merge true` is the default. Each label with multiple callers gets a merged VCF as well as the individual VCFs. The order in `--callers` sets the merge priority. Include at least one caller from each technology present in the CSV.
+`--merge true` is the default. Each label with multiple callers gets a merged VCF as well as the individual VCFs. SVDB 2.12.2 uses the order in `--callers` to choose which caller supplies the representative allele and breakpoints. Include at least one caller from each technology present in the CSV.
 
-- **HiFi** uses SVDB 2.12.0 with a first pass per caller at 50% overlap and a 1 kb breakend distance. That pass uses `--no_intra` for Sawfish. The second pass merges across callers with SVDB defaults. Tags such as `sawfish_within_POS` preserve first-pass provenance alongside the second-pass caller tags.
+- **HiFi** uses a first pass per caller at 50% overlap and a 1 kb breakend distance. That pass uses `--no_intra` for Sawfish. The second pass merges across callers with SVDB defaults. Tags such as `sawfish_within_POS` preserve first-pass provenance alongside the second-pass caller tags.
 - **Short reads** use one SVDB pass with `--no_intra`, `--pass_only`, 70% overlap, and a 2.5 kb breakend distance. The pipeline sets `--ins_distance`, `--ins_svlen_ratio`, and `--ins_seq_similarity` to 0. A merged deletion can use a symbolic TIDDIT allele. The benchmark resolves it against the reference.
 
 Set `--merge false` for independent callsets when running multiple callers. Use `callsets.csv` to merge them later or compare SVDB and Truvari. [Standalone SV merging](../sv-merge/)
