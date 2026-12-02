@@ -1,5 +1,6 @@
 include { paramsHelp; paramsSummaryLog; validateParameters } from 'plugin/nf-schema'
 include { inputPath; readSamplesheet; referenceFiles } from '../../subworkflows/local/inputs'
+include { saveRunSettings } from '../../subworkflows/local/run_settings'
 include { TRUVARI_BENCH } from '../../modules/local/truvari_bench/main'
 include { DEPTH_F1_REPORT } from '../../modules/local/depth_f1_report/main'
 
@@ -11,6 +12,7 @@ workflow {
     }
     validateParameters()
     log.info paramsSummaryLog(workflow)
+    saveRunSettings(workflow, params)
 
     def rows = readSamplesheet(params.input, file("${projectDir}/assets/schema_input.json"), 'vcf',
                                'caller', ['technology'])

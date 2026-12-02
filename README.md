@@ -26,6 +26,12 @@ Set standard reference paths once in [`conf/references.config`](conf/references.
 
 Pass `-c custom.config` when you need overrides. For example, put `params.fasta = '/refs/alternate.fa'` in that file. Nextflow parameters passed on the command line take precedence over config values. The launch summary lists parameters that differ from the built-in defaults.
 
+## Run settings and trace
+
+After parameter validation, each run saves the effective pipeline parameters, profile, config file paths, and Nextflow run details under `pipeline_info/run-settings-*.json` in the output directory. [nf-core output convention](https://nf-co.re/docs/running/run-pipelines#testing-with-test-data)
+
+Nextflow saves a task trace under `pipeline_info/trace-*.tsv` in `--outdir`, with job IDs, status, timing, and resource usage. Resuming adds a new settings record and trace. Pass `-with-trace /path/to/trace.tsv` to choose a different trace location. [Nextflow trace documentation](https://docs.seqera.io/nextflow/reports#trace-file)
+
 ## Task temporary files
 
 Each task uses its Nextflow work directory for `TMPDIR`. To use another location, set `env.TMPDIR` in a site config to a writable directory available on every worker and visible inside its container. [Shared config](conf/base.config)

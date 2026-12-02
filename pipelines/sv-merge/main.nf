@@ -1,5 +1,6 @@
 include { paramsHelp; paramsSummaryLog; validateParameters } from 'plugin/nf-schema'
 include { readSamplesheet } from '../../subworkflows/local/inputs'
+include { saveRunSettings } from '../../subworkflows/local/run_settings'
 include { SVDB_MERGE } from '../../modules/local/svdb_merge/main'
 include { VCF_SORT_INDEX as SORT_INPUT_VCF; VCF_SORT_INDEX as SORT_MERGED_VCF } from '../../modules/local/vcf_sort_index/main'
 
@@ -11,6 +12,7 @@ workflow {
     }
     validateParameters()
     log.info paramsSummaryLog(workflow)
+    saveRunSettings(workflow, params)
 
     def supported = ['sawfish', 'sniffles2', 'manta', 'tiddit', 'gatk']
     def priority = params.priority ? params.priority.split(',', -1)*.trim() : supported

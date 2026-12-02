@@ -1,5 +1,6 @@
 include { paramsHelp; paramsSummaryLog; validateParameters } from 'plugin/nf-schema'
 include { readSamplesheet } from '../../subworkflows/local/inputs'
+include { saveRunSettings } from '../../subworkflows/local/run_settings'
 include { SAMTOOLS_INDEX } from '../../modules/local/samtools_index/main'
 include { MOSDEPTH as MOSDEPTH_SOURCE; MOSDEPTH as MOSDEPTH_PANEL } from '../../modules/local/mosdepth/main'
 include { SAMTOOLS_SUBSAMPLE } from '../../modules/local/samtools_subsample/main'
@@ -12,6 +13,7 @@ workflow {
     }
     validateParameters()
     log.info paramsSummaryLog(workflow)
+    saveRunSettings(workflow, params)
 
     def fractions = decimalValues(params.fractions, '--fractions')
     def depths = decimalValues(params.depths, '--depths')

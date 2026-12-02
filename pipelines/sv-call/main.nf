@@ -1,5 +1,6 @@
 include { paramsHelp; paramsSummaryLog; validateParameters } from 'plugin/nf-schema'
 include { inputPath; readSamplesheet; referenceFiles } from '../../subworkflows/local/inputs'
+include { saveRunSettings } from '../../subworkflows/local/run_settings'
 include { SAMTOOLS_INDEX } from '../../modules/local/samtools_index/main'
 include { SNIFFLES } from '../../modules/local/sniffles/main'
 include { SAWFISH_DISCOVER } from '../../modules/local/sawfish_discover/main'
@@ -19,6 +20,7 @@ workflow {
     }
     validateParameters()
     log.info paramsSummaryLog(workflow)
+    saveRunSettings(workflow, params)
 
     def aliases = [hifi: 'hifi', lr: 'hifi', lrhmw: 'hifi', shortread: 'shortread', sr: 'shortread']
     def rows = readSamplesheet(params.input, file("${projectDir}/assets/schema_input.json"), 'bam', null,
