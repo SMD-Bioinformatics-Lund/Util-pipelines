@@ -64,10 +64,10 @@ Run `nextflow run pipelines/sv-call --help` for the other parameters. Add `-resu
 
 | Caller | CPUs | Memory | Time | Defaults and key choices |
 | --- | ---: | ---: | --- | --- |
-| Sawfish | 4 | 40 GB | 24 h per stage | Runs `discover` followed by single-sample `joint-call`. Uses a 50 bp minimum indel size (`--min_sv_size`) and calls read-depth CNVs alongside breakpoint SVs by default. |
-| Sniffles2 | 4 | 40 GB | 12 h | Uses a 50 bp minimum SV length (`--min_sv_size`), 3 supporting reads (`--sniffles_min_support`), and a 500 bp minimum alignment length (`--sniffles_min_alignment_length`). Uses the `tandem_repeats` BED when configured. |
-| Manta | 56 | 150 GB | 15 h | Runs single-sample diploid germline WGS calling with Manta's defaults, including a 50 bp minimum scored variant size. |
-| TIDDIT | 2 | 15 GB | 10 h | Runs `tiddit --sv` with local assembly enabled, baseline ploidy 2, MAPQ 5, and support thresholds of 3 pairs and 3 split reads. |
+| Sawfish | 4 | 40 GB | 24 h per stage | Runs `discover` followed by single-sample `joint-call`. Uses 50 bp minimum indel size and MAPQ 5 for SV evidence. Calls read-depth CNVs by default. |
+| Sniffles2 | 4 | 40 GB | 12 h | Uses 50 bp minimum SV length, 3 supporting reads, 500 bp minimum alignment length, and MAPQ 20. Uses the `tandem_repeats` BED when configured. |
+| Manta | 56 | 150 GB | 15 h | Runs single-sample diploid germline WGS calling with 50 bp minimum scored size, 3 minimum candidate spanning observations, and 20 minimum passing variant QUAL. |
+| TIDDIT | 2 | 15 GB | 10 h | Uses 50 bp minimum SV size, MAPQ 5, support thresholds of 3 pairs and 3 split reads, and local assembly. Baseline ploidy is 2. |
 | GATK gCNV | 10 | 50 GB | 7 h + 3 h per model shard | Optional short-read caller. Counts reads in model intervals, infers contig ploidy, calls in CASE mode, and emits segments. The extra `QS` threshold `--gcnv_min_quality` defaults to 0. |
 
 Sawfish CNV calling uses `cnv_excluded_regions` and the appropriate `cnv_expected_xy_cn` or `cnv_expected_xx_cn` BED for the samples in the CSV. Put expected copy number in BED column 5. Use `--sawfish_cnv false` for breakpoint-only Sawfish calling. [Sawfish user guide](https://github.com/PacificBiosciences/sawfish/blob/main/docs/user_guide.md)
@@ -75,6 +75,15 @@ Sawfish CNV calling uses `cnv_excluded_regions` and the appropriate `cnv_expecte
 Short-read requests follow the OLWGS whole-genome caller settings. GATK runs the stages sequentially in one task with the peak CPU and memory requests and the sum of the stage times. Its Java heap is capped at 20 GiB for read counting and ploidy and 25 GiB for calling and postprocessing.
 
 Each Nextflow run allows one active Manta task. Manta passes the task CPU and memory requests to its workflow as `-j` and `-g`. Override the process selectors in a site config when needed. [Caller resource defaults](nextflow.config)
+
+### Reuse caller settings
+
+Each run saves `pipeline_info/caller-settings-*.json` with the selected callers and their configurable settings. Copy and edit this file, then pass it to Nextflow with `-params-file`. Set individual values on the command line for a one-off override. `min_sv_size` applies to Sawfish and Sniffles2. Manta and TIDDIT have their own size settings. [Parameter reference](nextflow_schema.json)
+
+```bash
+nextflow run pipelines/sv-call -profile slurm,singularity \
+    -params-file caller-settings.json --input samples.csv --outdir results/sv-call-tuned
+```
 
 ### TIDDIT assembly and reference index
 
@@ -106,10 +115,10 @@ Use models compatible with the GATK version and reference, with `--gcnv_allosoma
 
 `--merge true` is the default. Each label with multiple callers gets a merged VCF as well as the individual VCFs. The order in `--callers` sets the merge priority. Include at least one caller from each technology present in the CSV.
 
-- **HiFi** uses SVDB 2.12.0 with a first pass per caller at 50% overlap and a 1 kb breakend distance. That pass uses `--no_intra` for Sawfish. The second pass merges across callers with SVDB defaults.
-- **Short reads** use one SVDB pass with `--no_intra`, `--pass_only`, 70% overlap, and a 2.5 kb breakend distance. The pipeline sets `--ins_distance`, `--ins_svlen_ratio`, and `--ins_seq_similarity` to 0.
+- **HiFi** uses SVDB 2.12.0 with a first pass per caller at 50% overlap and a 1 kb breakend distance. That pass uses `--no_intra` for Sawfish. The second pass merges across callers with SVDB defaults. Tags such as `sawfish_within_POS` preserve first-pass provenance alongside the second-pass caller tags.
+- **Short reads** use one SVDB pass with `--no_intra`, `--pass_only`, 70% overlap, and a 2.5 kb breakend distance. The pipeline sets `--ins_distance`, `--ins_svlen_ratio`, and `--ins_seq_similarity` to 0. A merged deletion can use a symbolic TIDDIT allele. The benchmark resolves it against the reference.
 
-Set `--merge false` for independent callsets when running multiple callers. Use `callsets.csv` to merge them later. [Standalone SV merging](../sv-merge/)
+Set `--merge false` for independent callsets when running multiple callers. Use `callsets.csv` to merge them later or compare SVDB and Truvari. [Standalone SV merging](../sv-merge/)
 
 ## Output
 

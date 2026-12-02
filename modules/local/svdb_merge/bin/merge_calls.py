@@ -8,20 +8,30 @@ import subprocess
 
 
 MERGE_FIELDS = {"set", "VARID", "FOUNDBY", "svdb_origin", "SUPP_VEC"}
+PROVENANCE_FIELDS = ("CHROM", "POS", "QUAL", "FILTERS", "SAMPLE", "INFO")
 HIFI_CALLERS = {"sawfish", "sniffles2"}
 SHORTREAD_CALLERS = {"manta", "tiddit", "gatk"}
 
 
-def remove_merge_fields(source, destination):
+def prepare_within_merge(source, destination, caller):
+    # SVDB writes the same caller tags in both passes. Preserve the first pass under distinct names.
+    within_fields = {f"{caller}_{field}": f"{caller}_within_{field}" for field in PROVENANCE_FIELDS}
     with source.open() as records, destination.open("w") as clean:
         for line in records:
             if line.startswith("#"):
                 field = re.match(r"##INFO=<ID=([^,]+),", line)
-                if not field or field[1] not in MERGE_FIELDS:
-                    clean.write(line)
+                if field and field[1] in MERGE_FIELDS:
+                    continue
+                if field and field[1] in within_fields:
+                    line = line[:field.start(1)] + within_fields[field[1]] + line[field.end(1):]
+                clean.write(line)
                 continue
             cols = line.rstrip("\n").split("\t")
-            kept = [item for item in cols[7].split(";") if item.split("=", 1)[0] not in MERGE_FIELDS]
+            kept = []
+            for item in cols[7].split(";"):
+                key, sep, value = item.partition("=")
+                if key not in MERGE_FIELDS:
+                    kept.append(f"{within_fields.get(key, key)}{sep}{value}")
             cols[7] = ";".join(kept) or "."
             clean.write("\t".join(cols) + "\n")
 
@@ -34,7 +44,7 @@ def hifi_inputs(callers):
             command.append("--no_intra")
         with native.open("w") as output:
             subprocess.run([*command, "--vcf", f"{caller}.vcf.gz"], stdout=output, check=True)
-        remove_merge_fields(native, Path(f"{caller}.within.vcf"))
+        prepare_within_merge(native, Path(f"{caller}.within.vcf"), caller)
     return [f"{caller}.within.vcf:{caller}" for caller in callers]
 
 

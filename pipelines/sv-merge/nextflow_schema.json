@@ -21,7 +21,18 @@
         },
         "priority": {
             "type": "string",
-            "description": "Optional comma-separated caller priority covering all selected callers."
+            "description": "Optional comma-separated SVDB caller priority covering all selected callers."
+        },
+        "method": {
+            "type": "string",
+            "enum": ["svdb", "truvari", "both"],
+            "default": "svdb",
+            "description": "Merge with SVDB, Truvari, or both for a benchmark comparison."
+        },
+        "fasta": {
+            "type": "string",
+            "format": "file-path",
+            "description": "Uncompressed reference FASTA with its adjacent .fai for Truvari merging."
         }
     },
     "required": ["input", "outdir"]

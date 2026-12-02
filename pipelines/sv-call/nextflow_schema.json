@@ -42,7 +42,7 @@
         },
         "min_sv_size": {
             "type": "integer",
-            "description": "Minimum SV size in bp.",
+            "description": "Minimum SV size in bp for Sawfish and Sniffles2.",
             "minimum": 1,
             "default": 50
         },
@@ -58,6 +58,12 @@
             "minimum": 1,
             "default": 500
         },
+        "sniffles_min_mapq": {
+            "type": "integer",
+            "description": "Minimum alignment MAPQ for Sniffles2.",
+            "minimum": 0,
+            "default": 20
+        },
         "tandem_repeats": {
             "type": "string",
             "description": "Optional tandem repeats BED for Sniffles2.",
@@ -67,6 +73,12 @@
             "type": "boolean",
             "description": "Enable depth-based CNV calling when running Sawfish. Set to false to opt out.",
             "default": true
+        },
+        "sawfish_min_sv_mapq": {
+            "type": "integer",
+            "description": "Minimum SV evidence MAPQ for Sawfish discovery and joint-call.",
+            "minimum": 0,
+            "default": 5
         },
         "cnv_expected_xx_cn": {
             "type": "string",
@@ -83,10 +95,52 @@
             "description": "BED of regions excluded from Sawfish CNV discovery.",
             "format": "file-path"
         },
+        "manta_min_scored_size": {
+            "type": "integer",
+            "description": "Minimum scored Manta variant size in bp.",
+            "minimum": 1,
+            "default": 50
+        },
+        "manta_min_spanning_count": {
+            "type": "integer",
+            "description": "Minimum Manta candidate spanning support observations.",
+            "minimum": 0,
+            "default": 3
+        },
+        "manta_min_pass_quality": {
+            "type": "integer",
+            "description": "Minimum Manta diploid variant QUAL to pass filtering.",
+            "minimum": 0,
+            "default": 20
+        },
         "tiddit_assembly": {
             "type": "boolean",
             "description": "Enable TIDDIT local assembly. Set to false to skip assembly and BWA indexing.",
             "default": true
+        },
+        "tiddit_min_sv_size": {
+            "type": "integer",
+            "description": "Minimum TIDDIT variant size in bp.",
+            "minimum": 1,
+            "default": 50
+        },
+        "tiddit_min_mapq": {
+            "type": "integer",
+            "description": "Minimum alignment MAPQ for TIDDIT.",
+            "minimum": 0,
+            "default": 5
+        },
+        "tiddit_min_pairs": {
+            "type": "integer",
+            "description": "Minimum supporting pairs for TIDDIT.",
+            "minimum": 0,
+            "default": 3
+        },
+        "tiddit_min_split_reads": {
+            "type": "integer",
+            "description": "Minimum supporting split reads for TIDDIT.",
+            "minimum": 0,
+            "default": 3
         },
         "tiddit_bwa_index_dir": {
             "type": "string",

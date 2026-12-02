@@ -39,7 +39,7 @@ sbatch util_pipelines/examples/sv-benchmark.slurm.sh \
     benchmark.csv results/sv-benchmark
 ```
 
-For a targeted or partial-genome run, use `--regions assay.bed` to intersect the assayed territory with GIAB confident regions. The benchmark covers biallelic sequence-resolved insertions and deletions of 50–50,000 bp with an alternate genotype, PASS or unfiltered status, and a REF span inside that territory. Matching uses a 2 kb reference distance, 0.7 minimum sequence and size similarity, and Truvari's allele-count-aware mode. [Truvari bench](https://github.com/ACEnglish/truvari/wiki/bench)
+For a targeted or partial-genome run, use `--regions assay.bed` to intersect the assay with GIAB confident regions. The benchmark covers biallelic insertions and deletions of 50–50,000 bp with an alternate genotype, PASS or unfiltered status, and a reference span inside that territory. Insertions require explicit sequence. Symbolic `<DEL>` records with a valid `END` are resolved against the run reference. Matching uses a 2 kb reference distance, 0.7 minimum sequence and size similarity, and Truvari's allele-count-aware mode. [Truvari bench](https://github.com/ACEnglish/truvari/wiki/bench)
 
 Add `--refine` to report additional POA-refined metrics for candidate regions that Truvari can harmonize.
 
@@ -47,9 +47,21 @@ Add `--refine` to report additional POA-refined metrics for candidate regions th
 
 `metrics_by_type_size.tsv` summarizes the saved match decisions using Truvari's size bins. Filter to `size_bin=ALL` for totals by type or `svtype=ALL` for totals by size. Rows with a specific type and size give the joint breakdown. Precision uses the query variant's type and size, and recall uses the truth variant's type and size, so a match can contribute to different bins on each side. The table covers the same eligible variants as the overall scores and includes refined decisions when available.
 
-## Depth versus F1
+## Plots
 
-Add `--coverage_csv results/downsample/coverage.csv` to the benchmark command. The report joins on the callset `label` carried through from [downsampling](../downsample/). A custom coverage CSV needs `label,achieved_depth`, with depth in x coverage and one row per benchmark label. The plot shows individual replicates and uses separate markers for bench and refined F1.
+The benchmark writes grouped precision, recall and F1 bars, plus a precision–recall plot by technology and stage. Add `--coverage_csv results/downsample/coverage.csv` to connect points in order of achieved depth and generate the depth-versus-F1 report. A custom coverage CSV needs `label,achieved_depth`, with one row per benchmark label. Optional `source_label` and `seed` columns from [downsampling](../downsample/) keep separate depth series. Use `--plots false` to skip the bar and precision–recall plots.
+
+## GIAB genomic stratification
+
+Add `--giab_stratify true` to score genomic strata from the saved match decisions. The default v3.6 GRCh38 tracks are tandem repeats and homopolymers (`repeat`) and segmental duplications (`segdup`). Set their directory in the shared config or with `--giab_strata_dir`. Use `--giab_strata strata.csv` to select other tracks. BED paths can be relative to the CSV and can be plain or gzip-compressed. [GIAB stratifications](https://github.com/genome-in-a-bottle/genome-stratifications)
+
+```csv
+stratum,bed
+repeat,refs/GRCh38_AllTandemRepeatsandHomopolymers_slop5.bed.gz
+segdup,refs/GRCh38_segdups.bed.gz
+```
+
+A call contributes to each stratum that overlaps its reference span or insertion anchor. Precision uses query calls and recall uses truth calls. Strata can overlap.
 
 ## Output
 
@@ -57,7 +69,9 @@ Add `--coverage_csv results/downsample/coverage.csv` to the benchmark command. T
 | --- | --- |
 | `metrics.tsv` | One row per callset and stage, with caller, technology, precision, recall, F1, and TP/FP/FN counts. Undefined metrics are blank. |
 | `metrics_by_type_size.tsv` | Precision, recall, F1, and TP/FP/FN counts by SV type and size bin. |
-| `callsets/<caller>/<label>/` | Native Truvari output in `benchmark/`, eligibility counts in `assessment.json`, and benchmark territory in `effective.bed`. Rows without a caller use `samples/<label>/`. |
+| `callsets/<caller>/<label>/` | Native Truvari output in `benchmark/`, eligibility and symbolic deletion counts in `assessment.json`, and benchmark territory in `effective.bed`. Rows without a caller use `samples/<label>/`. |
+| `metric_bars.svg`, `precision_recall.svg` | Score bars and precision–recall plots. |
 | `depth_vs_f1.tsv`, `depth_vs_f1.svg` | Joined metrics and achieved depth, plus a plot. Emitted with `--coverage_csv`. |
+| `metrics_by_giab_stratum.tsv` | Counts and scores by genomic track. Emitted with `--giab_stratify true`. |
 
 The TSV computes precision and recall from the native counts and uses Truvari's F1, which can be blank when there are no matches. For an empty query with eligible truth variants, recall is zero and precision and F1 are blank.

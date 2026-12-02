@@ -20,7 +20,6 @@ workflow {
     }
     validateParameters()
     log.info paramsSummaryLog(workflow)
-    saveRunSettings(workflow, params)
 
     def aliases = [hifi: 'hifi', lr: 'hifi', lrhmw: 'hifi', shortread: 'shortread', sr: 'shortread']
     def rows = readSamplesheet(params.input, file("${projectDir}/assets/schema_input.json"), 'bam', null,
@@ -61,6 +60,7 @@ workflow {
                  inputPath(params.tandem_repeats, launchDir, '--tandem_repeats') : []
     def gcnv = shortread_callers.contains('gatk') ? gcnvResources() : []
     def modules_dir = file("${projectDir}/../../modules/local")
+    saveRunSettings(workflow, params, ['caller-settings': callerSettings(callers)])
 
     def bam_by_label = rows.collectEntries { meta, bam -> [(meta.id): bam] }
     reference = channel.value(ref)
@@ -75,18 +75,20 @@ workflow {
         discovery_inputs = hifi.map { meta, bam, bai ->
             tuple(meta, bam, bai, copy_numbers.getOrDefault(meta.id, []))
         }
-        SAWFISH_DISCOVER(discovery_inputs, reference, channel.value(excluded), params.min_sv_size)
+        SAWFISH_DISCOVER(discovery_inputs, reference, channel.value(excluded),
+                         params.min_sv_size, params.sawfish_min_sv_mapq)
         joint_inputs = SAWFISH_DISCOVER.out.results.join(hifi, failOnMismatch: true)
-        SAWFISH_JOINTCALL(joint_inputs, reference)
+        SAWFISH_JOINTCALL(joint_inputs, reference, params.sawfish_min_sv_mapq)
         raw_calls = raw_calls.mix(SAWFISH_JOINTCALL.out.vcf)
     }
     if (hifi_callers.contains('sniffles2')) {
         SNIFFLES(hifi, reference, channel.value(tandem), params.min_sv_size,
-                 params.sniffles_min_support, params.sniffles_min_alignment_length)
+                 params.sniffles_min_support, params.sniffles_min_alignment_length, params.sniffles_min_mapq)
         raw_calls = raw_calls.mix(SNIFFLES.out.vcf)
     }
     if (shortread_callers.contains('manta')) {
-        MANTA(shortread, reference)
+        MANTA(shortread, reference, params.manta_min_scored_size,
+              params.manta_min_spanning_count, params.manta_min_pass_quality)
         raw_calls = raw_calls.mix(MANTA.out.vcf)
     }
     if (run_tiddit) {
@@ -96,7 +98,8 @@ workflow {
             TIDDIT_REFERENCE(channel.value(ref[0]))
             tiddit_indexes = TIDDIT_REFERENCE.out.indexes
         }
-        TIDDIT(shortread, reference, tiddit_indexes, params.tiddit_assembly)
+        TIDDIT(shortread, reference, tiddit_indexes, params.tiddit_assembly, params.tiddit_min_sv_size,
+               params.tiddit_min_mapq, params.tiddit_min_pairs, params.tiddit_min_split_reads)
         raw_calls = raw_calls.mix(TIDDIT.out.vcf)
     }
     if (shortread_callers.contains('gatk')) {
@@ -167,6 +170,16 @@ output {
             audit >> "callers/${meta.id}/gatk/gcnv.audit.tsv"
         }
     }
+}
+
+def callerSettings(callers) {
+    def shared = ['fasta', 'merge', 'min_sv_size', 'technology', 'tandem_repeats']
+    def prefixes = ['cnv_', 'sawfish_', 'sniffles_', 'manta_', 'tiddit_', 'gcnv_']
+    def options = params.findAll { name, value ->
+        value != null && (name in shared || prefixes.any { name.startsWith(it) })
+    }
+    options.callers = callers.values().flatten().join(',')
+    new TreeMap(options)
 }
 
 def selectedCallers() {

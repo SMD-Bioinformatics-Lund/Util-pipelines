@@ -86,22 +86,28 @@ def eligibility(record, sample, scope, reference):
         return "no_alt_genotype"
     if set(record.filter) - {"PASS"}:
         return "filtered"
-    end = record.start + len(record.ref)
+    alt = record.alts[0]
+    symbolic_del = alt == "<DEL>"
+    end = record.stop if symbolic_del else record.start + len(record.ref)
+    if symbolic_del and (end <= record.pos or len(record.ref) != 1):
+        return "invalid_symbolic_deletion"
     tree = scope.get(record.contig)
     if tree is None or not any(end <= interval.end for interval in tree.at(record.start)):
         return "outside_regions"
-    alt = record.alts[0]
-    if not (BASES.fullmatch(record.ref) and BASES.fullmatch(alt)):
+    if not BASES.fullmatch(record.ref) or (not symbolic_del and not BASES.fullmatch(alt)):
         return "unsupported_allele"
-    if reference.fetch(record.contig, record.start, end).upper() != record.ref.upper():
+    anchor_end = record.start + len(record.ref)
+    if (not symbolic_del or record.ref.upper() != "N") and (
+        reference.fetch(record.contig, record.start, anchor_end).upper() != record.ref.upper()
+    ):
         raise ValueError(f"VCF REF does not match the FASTA at {record.contig}:{record.pos}")
 
-    size = abs(len(record.ref) - len(alt))
+    size = end - record.pos if symbolic_del else abs(len(record.ref) - len(alt))
     if size < MIN_SIZE:
         return "small_variant_context"
     if size > MAX_SIZE:
         return "over_max_size"
-    kind = "DEL" if len(record.ref) > len(alt) else "INS"
+    kind = "DEL" if symbolic_del or len(record.ref) > len(alt) else "INS"
     if "SVTYPE" in record.info and record.info["SVTYPE"] != kind:
         return "unsupported_type"
     return "eligible"
@@ -109,6 +115,7 @@ def eligibility(record, sample, scope, reference):
 
 def prepare(path, destination, sample, scope, reference, refine):
     counts = Counter()
+    resolved_deletions = 0
     with pysam.VariantFile(path) as source:
         names = list(source.header.samples)
         if len(names) != 1 or (sample is not None and names[0] != sample):
@@ -136,19 +143,28 @@ def prepare(path, destination, sample, scope, reference, refine):
                 counts[state] += 1
                 if state == "eligible" or (refine and state == "small_variant_context"):
                     record.translate(header)
+                    if record.alts == ("<DEL>",):
+                        # POS is the anchor; END is the last deleted base in VCF coordinates.
+                        ref = reference.fetch(record.contig, record.start, record.stop).upper()
+                        record.alleles = (ref, ref[0])
+                        resolved_deletions += 1
                     record.info["SVLEN"] = len(record.alts[0]) - len(record.ref)
                     record.stop = record.start + len(record.ref)
                     output.write(record)
     pysam.tabix_index(destination, preset="vcf", force=True)
-    return sample, dict(counts)
+    return sample, dict(counts), resolved_deletions
 
 
 def benchmark(args):
     with pysam.FastaFile("reference.fa") as reference:
         lengths = dict(zip(reference.references, reference.lengths))
         scope = effective_regions(args.confident, args.regions, lengths)
-        truth_sample, truth_counts = prepare("truth.vcf", "truth.vcf.gz", None, scope, reference, args.refine)
-        _, query_counts = prepare("query.vcf", "query.vcf.gz", args.sample, scope, reference, args.refine)
+        truth_sample, truth_counts, truth_resolved = prepare(
+            "truth.vcf", "truth.vcf.gz", None, scope, reference, args.refine
+        )
+        _, query_counts, query_resolved = prepare(
+            "query.vcf", "query.vcf.gz", args.sample, scope, reference, args.refine
+        )
 
     subprocess.run(
         ["truvari", "bench", "--base", "truth.vcf.gz", "--comp", "query.vcf.gz",
@@ -183,6 +199,7 @@ def benchmark(args):
         "truth_sample": truth_sample,
         "truth_records": truth_counts,
         "query_records": query_counts,
+        "symbolic_deletions_resolved": {"truth": truth_resolved, "query": query_resolved},
         "refinement": refine_status,
     }, indent=2) + "\n")
     with Path("metrics.rows.tsv").open("w") as table:

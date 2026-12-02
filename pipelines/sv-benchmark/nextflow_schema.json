@@ -50,9 +50,29 @@
         },
         "coverage_csv": {
             "type": "string",
-            "description": "Optional downsampling coverage CSV for the depth-versus-F1 report.",
+            "description": "Optional downsampling coverage CSV for the depth and precision-recall plots.",
             "format": "file-path",
             "exists": true
+        },
+        "plots": {
+            "type": "boolean",
+            "description": "Write metric bars and precision-recall plots.",
+            "default": true
+        },
+        "giab_stratify": {
+            "type": "boolean",
+            "description": "Report metrics by GIAB genomic stratification BED.",
+            "default": false
+        },
+        "giab_strata": {
+            "type": "string",
+            "description": "Optional stratum,bed CSV of genomic strata for --giab_stratify.",
+            "format": "file-path"
+        },
+        "giab_strata_dir": {
+            "type": "string",
+            "description": "Directory containing the default GRCh38 repeat and segmental duplication BEDs.",
+            "format": "directory-path"
         }
     },
     "required": [

@@ -10,6 +10,7 @@ process SAWFISH_DISCOVER {
     tuple path('reference.fa'), path('reference.fa.fai')
     path(excluded, stageAs: 'excluded/*')
     val min_sv_size
+    val min_mapq
 
     output:
     tuple val(meta), path('discovery'), emit: results
@@ -18,6 +19,6 @@ process SAWFISH_DISCOVER {
     def cnv = expected_cn ? '--expected-cn expected_cn/* --cnv-excluded-regions excluded/*' : '--disable-cnv'
     """
     sawfish discover --ref reference.fa --bam reads.bam --disable-path-canonicalization \\
-        --threads ${task.cpus} --min-indel-size ${min_sv_size} --output-dir discovery ${cnv}
+        --threads ${task.cpus} --min-indel-size ${min_sv_size} --min-sv-mapq ${min_mapq} --output-dir discovery ${cnv}
     """
 }

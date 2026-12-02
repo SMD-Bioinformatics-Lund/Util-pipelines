@@ -2,7 +2,7 @@ import groovy.json.JsonOutput
 import java.nio.file.Files
 import java.nio.file.StandardOpenOption
 
-def saveRunSettings(workflow, params) {
+def saveRunSettings(workflow, params, Map reports = [:]) {
     def started_at = workflow.start.toInstant().toString()
     def settings = [
         pipeline: workflow.manifest.name,
@@ -20,9 +20,11 @@ def saveRunSettings(workflow, params) {
         config_files: workflow.configFiles.collect { it.toString() },
         params: new TreeMap(params)
     ]
-    def json = JsonOutput.prettyPrint(JsonOutput.toJson(settings))
     def directory = Files.createDirectories(workflow.outputDir.resolve('pipeline_info'))
     def timestamp = started_at.replace(':', '')
-    Files.writeString(directory.resolve("run-settings-${timestamp}-${workflow.runName}.json"),
-                      json + '\n', StandardOpenOption.CREATE_NEW)
+    (['run-settings': settings] + reports).each { name, content ->
+        def json = JsonOutput.prettyPrint(JsonOutput.toJson(content))
+        Files.writeString(directory.resolve("${name}-${timestamp}-${workflow.runName}.json"),
+                          json + '\n', StandardOpenOption.CREATE_NEW)
+    }
 }

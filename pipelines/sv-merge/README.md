@@ -1,6 +1,6 @@
 # SV merging
 
-Merge independent caller VCFs for each sample label with SVDB 2.12.0. Use the `callsets.csv` produced by [SV calling](../sv-call/) or create a CSV based on the [example](assets/samplesheet.csv).
+Merge independent caller VCFs for each sample label. Use the `callsets.csv` produced by [SV calling](../sv-call/) or create a CSV based on the [example](assets/samplesheet.csv).
 
 ```csv
 sample,label,caller,vcf
@@ -17,6 +17,19 @@ nextflow run pipelines/sv-merge -profile slurm,singularity \
     --input results/sv-call/callsets.csv --outdir results/sv-merge
 ```
 
-The default priority is Sawfish, Sniffles2 for HiFi and Manta, TIDDIT, GATK for short reads. Supply `--priority` as a comma-separated list that includes every input caller to change the order. The standalone workflow uses the same merge settings as SV calling.
+The default `--method svdb` uses SVDB 2.12.0 with the [SV calling merge rules](../sv-call/#merging). Its caller priority is Sawfish, Sniffles2 for HiFi and Manta, TIDDIT, GATK for short reads. Override it with `--priority` and a list covering all input callers. Each label gets `vcf/<label>/merged.vcf.gz` and its Tabix index.
 
-Each label gets `vcf/<label>/merged.vcf.gz` and its Tabix index. The output `samplesheet.csv` records the technology for each label and can feed [annotation](../sv-annotate/) or [GIAB benchmarking](../sv-benchmark/).
+## Compare with Truvari
+
+Use `--method truvari` for Truvari 5.5.0 or `--method both` to produce both callsets from the same inputs. Truvari requires the matching FASTA and its adjacent `.fai`. It collapses biallelic DEL, INS, INV, and DUP calls of 50–50,000 bp with an alternate genotype and PASS or unfiltered status. Each match to the kept record requires 70% reciprocal overlap, 70% size similarity and, where sequence is available, 70% sequence similarity. Truvari models an insertion's interval using its size. Matching is across callers, keeps the leftmost representative, and leaves breakends as independent records. [Truvari collapse](https://github.com/ACEnglish/truvari/wiki/collapse)
+
+```bash
+nextflow run pipelines/sv-merge -profile slurm,singularity \
+    --input results/sv-call/callsets.csv --method both \
+    --fasta refs/GRCh38.fa --outdir results/merge-comparison
+
+python3 bin/sv-benchmark-samplesheet.py \
+    results/sv-call/callsets.csv results/merge-comparison/samplesheet.csv > benchmark.csv
+```
+
+In the comparison, `svdb.vcf.gz` and `truvari.vcf.gz` have distinct `caller` labels in `samplesheet.csv`. The Truvari output preserves the kept record's allele and genotype. The `collapsed.vcf` alongside it records the removed calls, with `TRUVARI_CALLER` and `TRUVARI_CLUSTER` linking them to their representative. Use `benchmark.csv` for the [GIAB benchmark](../sv-benchmark/).

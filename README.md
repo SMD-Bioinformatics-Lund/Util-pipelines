@@ -6,9 +6,9 @@ Reusable Nextflow DSL2 pipelines with nf-core-style CSV samplesheets, versioned 
 | --- | --- | --- |
 | [Downsampling](pipelines/downsample/) | Coordinate-sorted BAMs | Downsampled BAMs, indexes, and measured coverage |
 | [SV calling](pipelines/sv-call/) | Coordinate-sorted HiFi or paired-end short-read BAMs | Indexed caller VCFs and optional merged VCFs |
-| [SV merging](pipelines/sv-merge/) | Singleton caller VCFs | One indexed merged VCF per sample label |
+| [SV merging](pipelines/sv-merge/) | Singleton caller VCFs | Indexed SVDB and/or Truvari merged VCFs |
 | [SV annotation and ranking](pipelines/sv-annotate/) | GRCh38 SV VCFs and annotation resources | GENMOD scores, ranked TSVs, and optional population evidence |
-| [GIAB SV benchmarking](pipelines/sv-benchmark/) | SV VCFs, GIAB truth, and confident regions | Truvari metrics and an optional depth-versus-F1 report |
+| [GIAB SV benchmarking](pipelines/sv-benchmark/) | SV VCFs, GIAB truth, and confident regions | Truvari metrics, plots, and optional GIAB genomic stratification |
 
 Use Nextflow 25.10 or later. Run from a clone of this repository and select the pipeline directory. Choose `-profile docker`, `-profile singularity`, `-profile apptainer`, or `-profile conda` for tool dependencies. Add `slurm` to the profile list for cluster execution.
 

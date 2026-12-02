@@ -12,6 +12,7 @@ process SNIFFLES {
     val min_sv_size
     val min_support
     val min_alignment_length
+    val min_mapq
 
     output:
     tuple val(meta), val('sniffles2'), path('sniffles2.vcf'), emit: vcf
@@ -21,6 +22,6 @@ process SNIFFLES {
     """
     sniffles --input reads.bam --reference reference.fa --vcf sniffles2.vcf \\
         --sample-id '${meta.sample}' --threads ${task.cpus} --minsvlen ${min_sv_size} \\
-        --minsupport ${min_support} --min-alignment-length ${min_alignment_length} ${repeats}
+        --minsupport ${min_support} --min-alignment-length ${min_alignment_length} --mapq ${min_mapq} ${repeats}
     """
 }
