@@ -37,6 +37,7 @@ workflow {
     def shortread_callers = callers.shortread ?: []
     def run_sawfish = hifi_callers.contains('sawfish')
     def use_sawfish_cnv = run_sawfish && params.sawfish_cnv
+    def run_tiddit = shortread_callers.contains('tiddit')
     def do_merge = params.merge && callers.values().any { it.size() > 1 }
     callers.each { technology, sources -> log.info "Callers (${technology}) ${sources.join(', ')}" }
     log.info "Cross-caller merge ${do_merge ? 'enabled' : 'disabled'}"
@@ -44,6 +45,13 @@ workflow {
         log.info "Sawfish depth CNVs ${use_sawfish_cnv ? 'enabled' : 'disabled'}"
     }
     def ref = referenceFiles(params.fasta)
+    def tiddit_index_files = []
+    if (run_tiddit && params.tiddit_assembly && params.tiddit_bwa_index_dir) {
+        def index_dir = inputPath(params.tiddit_bwa_index_dir, launchDir, '--tiddit_bwa_index_dir', true)
+        tiddit_index_files = ['amb', 'ann', 'bwt', 'pac', 'sa'].collect { suffix ->
+            inputPath("reference.fa.${suffix}", index_dir, '--tiddit_bwa_index_dir')
+        }
+    }
     def excluded = use_sawfish_cnv ? inputPath(params.cnv_excluded_regions, launchDir, '--cnv_excluded_regions') : []
     def copy_numbers = rows.findAll { meta, bam -> use_sawfish_cnv && meta.technology == 'hifi' }
         .collectEntries { meta, bam -> [(meta.id): expectedCopyNumber(meta)] }
@@ -79,9 +87,14 @@ workflow {
         MANTA(shortread, reference)
         raw_calls = raw_calls.mix(MANTA.out.vcf)
     }
-    if (shortread_callers.contains('tiddit')) {
-        TIDDIT_REFERENCE(channel.value(ref[0]))
-        TIDDIT(shortread, reference, TIDDIT_REFERENCE.out.indexes)
+    if (run_tiddit) {
+        log.info "TIDDIT local assembly ${params.tiddit_assembly ? 'enabled' : 'disabled'}"
+        tiddit_indexes = channel.value(tiddit_index_files)
+        if (params.tiddit_assembly && !tiddit_index_files) {
+            TIDDIT_REFERENCE(channel.value(ref[0]))
+            tiddit_indexes = TIDDIT_REFERENCE.out.indexes
+        }
+        TIDDIT(shortread, reference, tiddit_indexes, params.tiddit_assembly)
         raw_calls = raw_calls.mix(TIDDIT.out.vcf)
     }
     if (shortread_callers.contains('gatk')) {
