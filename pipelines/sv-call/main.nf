@@ -116,9 +116,10 @@ workflow {
         single: true
     }
     primary = sorted.single
+    def settings = params.settings_label ? [settings: params.settings_label] : [:]
     callset_rows = sorted.multiple.map { meta, source, vcf, tbi ->
         [sample: meta.sample, label: meta.id, caller: source, vcf: vcf, tbi: tbi,
-         sex: meta.sex, technology: meta.technology]
+         sex: meta.sex, technology: meta.technology] + settings
     }
     if (do_merge) {
         grouped = sorted.multiple
@@ -133,7 +134,7 @@ workflow {
         primary = primary.mix(SORT_MERGED_VCF.out.vcf)
     }
     primary_rows = primary.map { meta, source, vcf, tbi ->
-        [sample: meta.sample, label: meta.id, vcf: vcf, sex: meta.sex, technology: meta.technology]
+        [sample: meta.sample, label: meta.id, vcf: vcf, sex: meta.sex, technology: meta.technology] + settings
     }
     primary_indexes = primary.map { meta, source, vcf, tbi -> tuple(meta.id, tbi) }
 

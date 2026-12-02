@@ -11,7 +11,7 @@ python3 util_pipelines/bin/sv-benchmark-samplesheet.py \
     results/sv-call/callsets.csv results/sv-call/samplesheet.csv > benchmark.csv
 ```
 
-You can also fill in the [example CSV](assets/samplesheet.csv). Each row describes one coordinate-sorted single-sample VCF, and `sample` must match its header. Use the same `label` for different callers on the same input and a distinct `caller` for each one. The `label` defaults to `sample`. With no `caller`, each label must be unique. `technology` is optional and appears in the metrics table when supplied.
+You can also fill in the [example CSV](assets/samplesheet.csv). Each row describes one coordinate-sorted single-sample VCF, and `sample` must match its header. Use the same `label` for different callers on the same input. The `label` defaults to `sample`. Each combination of `label`, `caller` and optional `settings` must be unique. `technology` appears in the metrics table when supplied.
 
 ```csv
 sample,label,caller,vcf,technology
@@ -42,6 +42,17 @@ sbatch util_pipelines/examples/sv-benchmark.slurm.sh \
 For a targeted or partial-genome run, use `--regions assay.bed` to intersect the assay with GIAB confident regions. The benchmark covers biallelic insertions and deletions of 50–50,000 bp with an alternate genotype, PASS or unfiltered status, and a reference span inside that territory. Insertions require explicit sequence. Symbolic `<DEL>` records with a valid `END` are resolved against the run reference. Matching uses a 2 kb reference distance, 0.7 minimum sequence and size similarity, and Truvari's allele-count-aware mode. [Truvari bench](https://github.com/ACEnglish/truvari/wiki/bench)
 
 Add `--refine` to report additional POA-refined metrics for candidate regions that Truvari can harmonize.
+
+## Compare caller settings
+
+Use the `callsets.csv` from each [labelled calling run](../sv-call/#reuse-caller-settings) to compare the same callers at the same depths.
+
+```bash
+python3 util_pipelines/bin/sv-benchmark-samplesheet.py \
+    results/baseline/callsets.csv results/tuned/callsets.csv > benchmark.csv
+```
+
+Include each run's `samplesheet.csv` for merged VCFs, or use those sheets for single-caller runs. For an existing CSV, you can fill in the `settings` column by hand. Benchmarking writes separate scores, bars, and precision–recall series for each settings value. Their native results are under `settings/<settings>/`.
 
 ## Type and length breakdown
 

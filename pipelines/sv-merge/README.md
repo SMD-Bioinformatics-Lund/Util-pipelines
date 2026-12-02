@@ -10,6 +10,8 @@ HG002,HG002_30x_lr,sniffles2,calls/sniffles2.vcf.gz
 
 Give each label at least two distinct callers from the same sequencing technology. Use `sawfish` and `sniffles2` for HiFi or any combination of `manta`, `tiddit`, and `gatk` for short reads. All VCFs in a label must use the same reference and contain the same single `sample`. Paths can be absolute or relative to the CSV. An optional `sex` column is carried forward.
 
+With a `settings` column, each label is merged independently for each settings value. Labelled VCFs are written under `settings/<settings>/vcf/<label>/`, and the output CSV carries the settings name.
+
 For GATK gCNV, use the indexed `gatk.vcf.gz` from SV calling. It represents the segments as biallelic deletions and duplications.
 
 ```bash

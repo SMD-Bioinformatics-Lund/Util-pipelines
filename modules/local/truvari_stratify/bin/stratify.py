@@ -111,16 +111,18 @@ def scores(counts):
 
 
 def write_report(callsets, stream, tracks=None, giab_stream=None):
+    settings_column = ["settings"] if any(entry.get("settings") for entry in callsets) else []
     writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
-    writer.writerow((*IDENTITY, "stage", "svtype", "size_bin", *METRICS))
+    writer.writerow((*IDENTITY, "stage", "svtype", "size_bin", *METRICS, *settings_column))
     giab_writer = None
     if giab_stream is not None:
         giab_writer = csv.writer(giab_stream, delimiter="\t", lineterminator="\n")
-        giab_writer.writerow((*IDENTITY, "stage", "stratum", *METRICS))
+        giab_writer.writerow((*IDENTITY, "stage", "stratum", *METRICS, *settings_column))
 
     for callset in callsets:
         directory = Path(callset["benchmark"])
         identity = [callset[key] for key in IDENTITY]
+        settings = [callset.get(key, "") for key in settings_column]
         stages = [("bench", bench_decisions(directory), directory / "summary.json")]
         refined = directory / "refine.variant_summary.json"
         if refined.is_file():
@@ -128,10 +130,10 @@ def write_report(callsets, stream, tracks=None, giab_stream=None):
         for stage, records, summary in stages:
             groups, genomic = count_decisions(records, summary, tracks or {})
             for kind, size in sorted(groups, key=lambda group: (group[0], SIZE_ORDER[group[1]])):
-                writer.writerow([*identity, stage, kind, size, *scores(groups[kind, size])])
+                writer.writerow([*identity, stage, kind, size, *scores(groups[kind, size]), *settings])
             if giab_writer:
                 for name, counts in genomic.items():
-                    giab_writer.writerow([*identity, stage, name, *scores(counts)])
+                    giab_writer.writerow([*identity, stage, name, *scores(counts), *settings])
 
 
 if __name__ == "__main__":

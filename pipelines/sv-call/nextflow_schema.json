@@ -40,6 +40,11 @@
             "description": "Merge callsets when running multiple callers.",
             "default": true
         },
+        "settings_label": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$",
+            "description": "Optional name for this caller configuration, carried into benchmarking."
+        },
         "min_sv_size": {
             "type": "integer",
             "description": "Minimum SV size in bp for Sawfish and Sniffles2.",

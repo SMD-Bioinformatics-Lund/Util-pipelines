@@ -20,7 +20,12 @@
             },
             "caller": {
                 "type": "string",
-                "description": "Optional name of the caller or merged callset. The label and caller together identify a row.",
+                "description": "Optional name of the caller or merged callset.",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+            },
+            "settings": {
+                "type": "string",
+                "description": "Optional caller configuration name. The label, caller and settings together identify a row.",
                 "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
             },
             "technology": {

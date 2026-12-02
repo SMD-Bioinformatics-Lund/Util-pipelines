@@ -16,7 +16,7 @@ workflow {
     saveRunSettings(workflow, params)
 
     def rows = readSamplesheet(params.input, file("${projectDir}/assets/schema_input.json"), 'vcf',
-                               'caller', ['technology'])
+                               'caller', ['technology'], ['settings'])
     def reference = referenceFiles(params.fasta)
     def truth = inputPath(params.truth_vcf, launchDir, '--truth_vcf')
     def confident = inputPath(params.truth_bed, launchDir, '--truth_bed')
@@ -28,18 +28,22 @@ workflow {
     TRUVARI_BENCH(channel.fromList(rows), channel.value(reference), channel.value(truth),
                   channel.value(confident), channel.value(regions), channel.value(script), params.refine)
 
+    def has_settings = rows.any { meta, vcf -> meta.settings }
+    def metric_header = 'label\tsample\tstage\tTP-base\tTP-comp\tFP\tFN\tprecision\trecall\tf1\tcaller\ttechnology'
     metrics_table = TRUVARI_BENCH.out.metrics
         .map { meta, metrics ->
-            def caller = meta.caller ?: ''
-            def technology = meta.technology ?: ''
-            metrics.readLines().collect { row -> "${row}\t${caller}\t${technology}\n" }.join()
+            def extra = [meta.caller ?: '', meta.technology ?: '']
+            if (has_settings) {
+                extra << (meta.settings ?: '')
+            }
+            metrics.readLines().collect { row -> "${row}\t${extra.join('\t')}\n" }.join()
         }
         .collectFile(name: 'metrics.tsv', sort: true,
-                     seed: 'label\tsample\tstage\tTP-base\tTP-comp\tFP\tFN\tprecision\trecall\tf1\tcaller\ttechnology\n')
+                     seed: metric_header + (has_settings ? '\tsettings\n' : '\n'))
 
     stratify_inputs = TRUVARI_BENCH.out.results
         .map { meta, benchmark, assessment, bed -> tuple(meta, benchmark) }
-        .collect(flat: false, sort: { row -> "${row[0].id}\t${row[0].caller ?: ''}".toString() })
+        .collect(flat: false, sort: { row -> "${row[0].id}\t${row[0].caller ?: ''}\t${row[0].settings ?: ''}".toString() })
         .map { entries ->
             def (metadata, benchmarks) = entries.transpose()
             tuple(metadata, benchmarks)
@@ -69,7 +73,8 @@ workflow {
 output {
     benchmarks {
         path { meta, benchmark, assessment, bed ->
-            meta.caller ? "callsets/${meta.caller}/${meta.id}/" : "samples/${meta.id}/"
+            def prefix = meta.settings ? "settings/${meta.settings}/" : ''
+            prefix + (meta.caller ? "callsets/${meta.caller}/${meta.id}/" : "samples/${meta.id}/")
         }
     }
     metrics {}

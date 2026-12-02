@@ -80,9 +80,14 @@ Each Nextflow run allows one active Manta task. Manta passes the task CPU and me
 
 Each run saves `pipeline_info/caller-settings-*.json` with the selected callers and their configurable settings. Copy and edit this file, then pass it to Nextflow with `-params-file`. Set individual values on the command line for a one-off override. `min_sv_size` applies to Sawfish and Sniffles2. Manta and TIDDIT have their own size settings. [Parameter reference](nextflow_schema.json)
 
+To compare two configurations, use the same input CSV and write to separate output directories. Give each run a `--settings_label` so its VCFs keep that name in the published CSVs and [benchmark plots](../sv-benchmark/#compare-caller-settings).
+
 ```bash
 nextflow run pipelines/sv-call -profile slurm,singularity \
-    -params-file caller-settings.json --input samples.csv --outdir results/sv-call-tuned
+    -params-file baseline.json --settings_label baseline --input samples.csv --outdir results/baseline
+
+nextflow run pipelines/sv-call -profile slurm,singularity \
+    -params-file tuned.json --settings_label tuned --input samples.csv --outdir results/tuned
 ```
 
 ### TIDDIT assembly and reference index

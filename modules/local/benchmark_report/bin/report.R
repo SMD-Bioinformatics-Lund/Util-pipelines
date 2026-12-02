@@ -78,8 +78,8 @@ plot_depth <- function(report) {
 }
 
 plot_bars <- function(metrics) {
-    metrics <- metrics[rev(order(metrics$stage, metrics$technology, metrics$label, metrics$caller)), ]
-    labels <- paste(metrics$label, metrics$caller, sep = " / ")
+    metrics <- metrics[rev(order(metrics$stage, metrics$technology, metrics$label, metrics$callset)), ]
+    labels <- paste(metrics$label, metrics$callset, sep = " / ")
     if (length(unique(metrics$stage)) > 1) {
         labels <- paste(labels, metrics$stage, sep = " / ")
     }
@@ -98,9 +98,9 @@ plot_bars <- function(metrics) {
 }
 
 plot_precision_recall <- function(metrics) {
-    callers <- sort(unique(metrics$caller))
-    colours <- setNames(hcl.colors(length(callers), "Dark 3"), callers)
-    symbols <- setNames(rep(c(16, 17, 15, 18, 19, 8), length.out = length(callers)), callers)
+    callsets <- sort(unique(metrics$callset))
+    colours <- setNames(hcl.colors(length(callsets), "Dark 3"), callsets)
+    symbols <- setNames(rep(c(16, 17, 15, 18, 19, 8), length.out = length(callsets)), callsets)
     panels <- split(metrics, interaction(metrics$technology, metrics$stage, drop = TRUE))
     ncols <- min(length(panels), 2)
     nrows <- ceiling(length(panels) / ncols)
@@ -116,11 +116,11 @@ plot_precision_recall <- function(metrics) {
             next
         }
         if ("achieved_depth" %in% names(drawn)) {
-            keys <- intersect(c("caller", "sample", "source_label", "seed"), names(drawn))
+            keys <- intersect(c("callset", "sample", "source_label", "seed"), names(drawn))
             for (series in split(drawn, interaction(drawn[keys], drop = TRUE))) {
                 trajectory <- aggregate(cbind(recall, precision) ~ achieved_depth, series, mean)
                 trajectory <- trajectory[order(trajectory$achieved_depth), ]
-                colour <- colours[series$caller[1]]
+                colour <- colours[series$callset[1]]
                 lines(trajectory$recall, trajectory$precision, col = colour, lwd = 1.4)
                 ends <- unique(c(1, nrow(trajectory)))
                 text(trajectory$recall[ends], trajectory$precision[ends],
@@ -128,9 +128,9 @@ plot_precision_recall <- function(metrics) {
                      col = colour, pos = 3, cex = 0.65, xpd = NA)
             }
         }
-        points(drawn$recall, drawn$precision, col = colours[drawn$caller],
-               pch = symbols[drawn$caller], cex = 1.1)
-        shown <- sort(unique(drawn$caller))
+        points(drawn$recall, drawn$precision, col = colours[drawn$callset],
+               pch = symbols[drawn$callset], cex = 1.1)
+        shown <- sort(unique(drawn$callset))
         legend("bottomleft", legend = shown, col = colours[shown], pch = symbols[shown],
                bty = "n", cex = 0.8, ncol = ceiling(length(shown) / 5))
     }
@@ -149,6 +149,11 @@ if (coverage) {
 if (identical(commandArgs(trailingOnly = TRUE)[1], "true")) {
     report$caller[!nzchar(report$caller)] <- "Callset"
     report$technology[!nzchar(report$technology)] <- "Unspecified technology"
+    report$callset <- report$caller
+    if ("settings" %in% names(report)) {
+        labelled <- nzchar(report$settings)
+        report$callset[labelled] <- paste(report$caller[labelled], report$settings[labelled], sep = " / ")
+    }
     plot_bars(report)
     plot_precision_recall(report)
 }

@@ -17,7 +17,8 @@ process TRUVARI_STRATIFY {
     script:
     def manifest = [callsets, benchmarks].transpose().collect { meta, directory ->
         [label: meta.id, sample: meta.sample, caller: meta.caller ?: '',
-         technology: meta.technology ?: '', benchmark: directory.toString()]
+         technology: meta.technology ?: '', benchmark: directory.toString()] +
+            (meta.settings ? [settings: meta.settings] : [:])
     }
     def tracks = [track_names, beds].transpose().collect { name, bed -> [stratum: name, bed: bed.toString()] }
     def track_args = tracks ? '--giab-strata strata.json --fai reference.fa.fai' : ''

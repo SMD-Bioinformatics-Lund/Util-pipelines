@@ -1,5 +1,5 @@
 process TRUVARI_BENCH {
-    tag { meta.caller ? "${meta.id}:${meta.caller}" : meta.id }
+    tag { [meta.id, meta.caller, meta.settings].findAll().join(':') }
     label 'process_medium'
 
     conda 'bioconda::truvari=5.5.0=pyhdfd78af_1'

@@ -21,6 +21,11 @@
                 "description": "One caller per row.",
                 "enum": ["sawfish", "sniffles2", "manta", "tiddit", "gatk"]
             },
+            "settings": {
+                "type": "string",
+                "description": "Optional caller configuration name. Merge each label separately for each configuration.",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+            },
             "sex": {
                 "type": "string",
                 "description": "Optional sex carried through to the published CSV.",

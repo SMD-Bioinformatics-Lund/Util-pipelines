@@ -26,6 +26,7 @@ def read_callsets(sheet):
                 "caller": caller,
                 "vcf": vcf,
                 "technology": row.get("technology") or "",
+                "settings": row.get("settings") or "",
             }
 
 
@@ -39,15 +40,18 @@ def main():
             raise ValueError("The supplied CSVs contain no callsets")
         keys = set()
         for row in rows:
-            key = row["label"], row["caller"]
+            key = row["label"], row["caller"], row["settings"]
             if key in keys:
-                raise ValueError(f"Duplicate caller '{row['caller']}' for label '{row['label']}'")
+                settings = f" and settings '{row['settings']}'" if row["settings"] else ""
+                raise ValueError(f"Duplicate caller '{row['caller']}' for label '{row['label']}'{settings}")
             keys.add(key)
     except (OSError, ValueError, csv.Error) as error:
         parser.error(str(error))
 
-    writer = csv.DictWriter(sys.stdout, fieldnames=("sample", "label", "caller", "vcf", "technology"),
-                            lineterminator="\n")
+    columns = ["sample", "label", "caller", "vcf", "technology"]
+    if any(row["settings"] for row in rows):
+        columns.append("settings")
+    writer = csv.DictWriter(sys.stdout, fieldnames=columns, extrasaction="ignore", lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)
 

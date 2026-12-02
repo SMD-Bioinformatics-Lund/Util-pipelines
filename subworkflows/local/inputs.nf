@@ -13,7 +13,8 @@ def inputPath(value, Path base, String name, boolean directory = false) {
     path
 }
 
-def readSamplesheet(input, Path schema, String dataColumn, String memberColumn = null, List metadataColumns = []) {
+def readSamplesheet(input, Path schema, String dataColumn, String memberColumn = null, List metadataColumns = [],
+                    List extraKeyColumns = []) {
     def sheet = inputPath(input, launchDir, '--input')
     // Keep identifiers such as 001 as text, exactly as they appear in BAM or VCF.
     def rows = sheet.splitCsv(quote: '"', strip: true)
@@ -45,13 +46,16 @@ def readSamplesheet(input, Path schema, String dataColumn, String memberColumn =
 
         def id = row.label ?: row.sample
         def member = memberColumn ? row[memberColumn] : null
-        if (!labels.add(memberColumn ? [id, member] : id)) {
-            error memberColumn ? "Duplicate ${memberColumn} '${member}' for label '${id}'" :
+        def extra_keys = extraKeyColumns.collect { row[it] ?: '' }
+        if (!labels.add([id, member ?: '', *extra_keys])) {
+            def extra = extraKeyColumns.findAll { row[it] }.collect { " and ${it} '${row[it]}'" }.join()
+            error memberColumn ? "Duplicate ${memberColumn} '${member}' for label '${id}'${extra}" :
                    "Duplicate samplesheet label '${id}'. Set a unique label for each row."
         }
         def path = inputPath(row[dataColumn], sheet.parent, "${dataColumn} for ${id}")
         def meta = [id: id, sample: row.sample, sex: row.sex ?: '0']
         metadataColumns.each { name -> meta[name] = row[name] }
+        extraKeyColumns.findAll { row[it] }.each { name -> meta[name] = row[name] }
         if (memberColumn) {
             meta[memberColumn] = member
         }

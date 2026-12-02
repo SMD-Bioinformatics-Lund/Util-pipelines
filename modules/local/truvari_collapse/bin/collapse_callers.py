@@ -2,8 +2,10 @@
 """Use Truvari to choose representatives while retaining the original caller records."""
 
 import argparse
+from collections import Counter
 from pathlib import Path
 import subprocess
+import sys
 
 import pysam
 from pysam import bcftools
@@ -60,6 +62,7 @@ def prepare_candidates(callers, sample):
     headers = []
     originals = []
     candidates = set()
+    outside_reference = Counter()
     with pysam.VariantFile("candidates.unsorted.vcf", "w", header=header) as output:
         for caller in callers:
             with pysam.VariantFile(f"{caller}.vcf.gz") as source:
@@ -68,10 +71,7 @@ def prepare_candidates(callers, sample):
                 headers.append(source.header.copy())
                 for record in source:
                     chrom = record.contig
-                    if (
-                        chrom not in lengths or record.stop > lengths[chrom]
-                        or source.header.contigs[chrom].length not in (None, lengths[chrom])
-                    ):
+                    if chrom not in lengths or source.header.contigs[chrom].length not in (None, lengths[chrom]):
                         raise ValueError(f"{caller} does not match the reference at {chrom}:{record.pos}")
                     identifier = str(len(originals))
                     originals.append((caller, str(record)))
@@ -82,6 +82,9 @@ def prepare_candidates(callers, sample):
                     kind = variant.var_type()
                     if kind not in MERGE_TYPES:
                         continue
+                    if record.start < 0 or record.stop > lengths[chrom]:
+                        outside_reference[caller] += 1
+                        continue
                     candidate = output.new_record(
                         contig=chrom, start=record.start, stop=record.stop, id=identifier,
                         alleles=record.alleles, info={"SVTYPE": kind.name, "SVLEN": variant.var_size()},
@@ -89,6 +92,8 @@ def prepare_candidates(callers, sample):
                     candidate.samples[caller]["GT"] = (0, 1)
                     output.write(candidate)
                     candidates.add(identifier)
+    for caller, count in outside_reference.items():
+        print(f"{caller}: retained {count} calls extending beyond the reference sequence", file=sys.stderr)
     return output_header(headers), originals, candidates
 
 
