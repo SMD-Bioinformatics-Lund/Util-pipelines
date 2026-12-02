@@ -2,6 +2,7 @@ include { paramsHelp; paramsSummaryLog; validateParameters } from 'plugin/nf-sch
 include { inputPath; readSamplesheet; referenceFiles } from '../../subworkflows/local/inputs'
 include { saveRunSettings } from '../../subworkflows/local/run_settings'
 include { TRUVARI_BENCH } from '../../modules/local/truvari_bench/main'
+include { TRUVARI_STRATIFY } from '../../modules/local/truvari_stratify/main'
 include { DEPTH_F1_REPORT } from '../../modules/local/depth_f1_report/main'
 
 workflow {
@@ -35,6 +36,16 @@ workflow {
         .collectFile(name: 'metrics.tsv', sort: true,
                      seed: 'label\tsample\tstage\tTP-base\tTP-comp\tFP\tFN\tprecision\trecall\tf1\tcaller\ttechnology\n')
 
+    stratify_inputs = TRUVARI_BENCH.out.results
+        .map { meta, benchmark, assessment, bed -> tuple(meta, benchmark) }
+        .collect(flat: false, sort: { row -> "${row[0].id}\t${row[0].caller ?: ''}".toString() })
+        .map { entries ->
+            def (metadata, benchmarks) = entries.transpose()
+            tuple(metadata, benchmarks)
+        }
+    def stratify_script = file("${projectDir}/../../modules/local/truvari_stratify/bin/stratify.py")
+    TRUVARI_STRATIFY(stratify_inputs, channel.value(stratify_script))
+
     depth_report = channel.empty()
     if (coverage) {
         def report_script = file("${projectDir}/../../modules/local/depth_f1_report/bin/depth_f1.R")
@@ -45,6 +56,7 @@ workflow {
     publish:
     benchmarks = TRUVARI_BENCH.out.results
     metrics = metrics_table
+    metrics_by_type_size = TRUVARI_STRATIFY.out.metrics
     depth_vs_f1 = depth_report
 }
 
@@ -55,5 +67,6 @@ output {
         }
     }
     metrics {}
+    metrics_by_type_size {}
     depth_vs_f1 {}
 }

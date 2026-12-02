@@ -43,6 +43,10 @@ For a targeted or partial-genome run, use `--regions assay.bed` to intersect the
 
 Add `--refine` to report additional POA-refined metrics for candidate regions that Truvari can harmonize.
 
+## Type and length breakdown
+
+`metrics_by_type_size.tsv` summarizes the saved match decisions using Truvari's size bins. Filter to `size_bin=ALL` for totals by type or `svtype=ALL` for totals by size. Rows with a specific type and size give the joint breakdown. Precision uses the query variant's type and size, and recall uses the truth variant's type and size, so a match can contribute to different bins on each side. The table covers the same eligible variants as the overall scores and includes refined decisions when available.
+
 ## Depth versus F1
 
 Add `--coverage_csv results/downsample/coverage.csv` to the benchmark command. The report joins on the callset `label` carried through from [downsampling](../downsample/). A custom coverage CSV needs `label,achieved_depth`, with depth in x coverage and one row per benchmark label. The plot shows individual replicates and uses separate markers for bench and refined F1.
@@ -52,6 +56,7 @@ Add `--coverage_csv results/downsample/coverage.csv` to the benchmark command. T
 | Path under `--outdir` | Contents |
 | --- | --- |
 | `metrics.tsv` | One row per callset and stage, with caller, technology, precision, recall, F1, and TP/FP/FN counts. Undefined metrics are blank. |
+| `metrics_by_type_size.tsv` | Precision, recall, F1, and TP/FP/FN counts by SV type and size bin. |
 | `callsets/<caller>/<label>/` | Native Truvari output in `benchmark/`, eligibility counts in `assessment.json`, and benchmark territory in `effective.bed`. Rows without a caller use `samples/<label>/`. |
 | `depth_vs_f1.tsv`, `depth_vs_f1.svg` | Joined metrics and achieved depth, plus a plot. Emitted with `--coverage_csv`. |
 
