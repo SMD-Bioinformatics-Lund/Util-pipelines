@@ -2,12 +2,13 @@ process ANNOTSV {
     tag { meta.id }
     label 'process_medium'
 
-    conda 'bioconda::annotsv=3.5.9'
-    container 'quay.io/biocontainers/annotsv:3.5.9--hdfd78af_0'
+    conda { "bioconda::annotsv=${version}" }
+    container { image }
 
     input:
     tuple val(meta), path('variants.vcf')
     path 'annotations'
+    tuple val(version), val(image)
 
     output:
     tuple val(meta), path('annotsv.tsv'), emit: tsv

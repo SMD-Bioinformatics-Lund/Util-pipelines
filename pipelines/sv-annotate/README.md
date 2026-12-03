@@ -1,6 +1,6 @@
 # SV annotation and ranking
 
-Annotate GRCh38 SVs with Ensembl VEP 115.2 and AnnotSV 3.5.9. GENMOD 3.9 can score the annotated calls with Lund, Stockholm or a custom model.
+Annotate GRCh38 SVs with Ensembl VEP and AnnotSV. GENMOD 3.9 can score the annotated calls with Lund, Stockholm or a custom model.
 
 ## Input
 
@@ -13,15 +13,33 @@ sample,vcf,sex
 HG002,calls/HG002.vcf.gz,1
 ```
 
-Supply a matching uncompressed GRCh38 FASTA with its adjacent `.fai`. Copy the [resource JSON](assets/resources.example.json). Paths inside the JSON are absolute or relative to the JSON file.
+Both `sv-call` and `sv-annotate` use the GRCh38 FASTA in the [shared reference config](../../conf/references.config). The FASTA must be uncompressed with an adjacent `.fai`. When calling uses a reference override, pass the same FASTA to annotation with `--fasta`.
+
+### Default resources
+
+The [default resource JSON](assets/resources.hopper-nallo.json) uses the OLWGS Hopper annotation paths and the complementary resources from the Lund Nallo configuration. The paths are for the cluster. Pass `--resources` with an [edited JSON](assets/resources.example.json) to select your own paths or database snapshots. Paths inside the JSON are absolute or relative to the JSON file.
+
+| Evidence | Default source |
+| --- | --- |
+| Core annotation | Hopper's merged VEP 114 cache, LoFtool plugins, chromosome synonyms, indexed gnomAD v4.1 SV VCF and AnnotSV annotations. The corresponding tools are VEP 114.2 and AnnotSV 3.4.4. |
+| Additional Lund evidence | Hopper's morbid-gene list, dbVar BEDs and headers, and short-read WGS LoqusDB export. |
+| Stockholm-style allele frequencies | Lund Nallo's CoLoRSdb v1.2.0 and long-read gnomAD VCF. The Nallo config identifies the gnomAD test export by path. The population manifest records its checksum. |
+| Stockholm-style gene and inheritance evidence | Lund Nallo's pLI values and reduced-penetrance gene list. The Hopper plugin directory must contain `pLI.pm` for VEP 114. |
+| Stockholm-style local recurrence | The PacBio long-read WGS LoqusDB SV snapshot dated 2026-11-23 supplies case frequency through `Frq`. |
+
+Use independent, dated LoqusDB exports for evaluation if the default exports include cases under study. Set `artefact_vcf` for Lund and the `LOQUSDB_LR` population source for Stockholm. The default paths come from OLWGS `configs/nextflow.hopper.config` at revision `36123d6`, the [pinned Lund Nallo configuration](https://github.com/SMD-Bioinformatics-Lund/config-files/tree/cc2c92e4938b2f85ee20a9d4b53a73689a976c43/nextflow/nallo), and the November 2026 LoqusDB snapshot.
+
+### Custom resources
 
 | Resource key | Required file or directory |
 | --- | --- |
-| `vep_cache` | Cache root containing `homo_sapiens_merged/115_GRCh38/`. |
-| `vep_plugins` | Directory containing the release 115 LoFtool plugin and `LoFtool_scores.txt`. |
+| `vep_cache` | Cache root containing `homo_sapiens_merged/<release>_GRCh38/` for the selected VEP release. |
+| `vep_plugins` | Directory containing LoFtool for the selected VEP release and `LoFtool_scores.txt`. |
 | `vep_synonyms` | VEP chromosome synonyms file for the reference. |
 | `gnomad_sv` | GRCh38 gnomAD SV VCF in BGZF format with an adjacent `.tbi`. Use a source with INFO fields `AF`, `FREQ_HOMALT`, and `SVTYPE`. |
 | `annotsv_db` | Prepared AnnotSV Human annotation root containing `Annotations_Human/`. |
+
+Set `vep_version` to `"114.2"` for release 114 resources or `"115.2"` for release 115. Set `annotsv_version` to `"3.4.4"` or `"3.5.9"` to match the AnnotSV bundle. Custom JSON files that omit these fields use VEP 115.2 and AnnotSV 3.5.9. [Ensembl cache releases](https://static.ensembl.org/info/docs/tools/vep/script/vep_cache.html#cache)
 
 For additional Lund scoring evidence, add any of these entries to the JSON.
 
@@ -30,12 +48,13 @@ For additional Lund scoring evidence, add any of these entries to the JSON.
 | `omim_morbid` | OMIM morbid gene symbols, one per line. |
 | `dbvar_del`, `dbvar_dup`, `dbvar_ins`, `dbvar_headers` | Supply all four together. Each type-specific BED has `chrom,start,end,dbvar,dbVar_status,CLNSIG,CLNASS,CLNACC` columns in that order, separated by tabs. The header file declares those INFO fields. |
 | `artefact_vcf` | SVDB cohort export with `Obs` and `Frq` INFO fields for local frequency annotation. |
+| `artefact_normalize_contigs` | Set to `true` to align chromosome names to the artefact VCF before querying. Use this for GRCh38 resources that differ in their `chr` prefix or mitochondrial name. |
 
 [VEP cache setup](https://www.ensembl.org/info/docs/tools/vep/script/vep_cache.html) · [AnnotSV resource setup](https://bigest-icube.fr/AnnotSV/downloads)
 
 ### Population frequencies
 
-To annotate additional sources, replace the empty `population_sources` list in the resource JSON. Use one entry per gnomAD release or cohort export. Set `version` to the exact release or snapshot label.
+To configure population annotations, edit `population_sources` in the resource JSON. Use one entry per population database or cohort export. Set `version` to the exact release or snapshot label.
 
 ```json
 "population_sources": [
@@ -62,7 +81,7 @@ To annotate additional sources, replace the empty `population_sources` list in t
 ]
 ```
 
-Use plain or BGZF-compressed VCFs with reference-matching contig names. Frequency and count fields must be numeric with VCF Number `1`, `A`, or `R`. An omitted field uses `null` and an associated kind of `unknown`. For regional sources, set `contigs` to the covered chromosome names. Use held-out cohort exports when evaluating independent samples.
+Use plain or BGZF-compressed VCFs with reference-matching contig names. Set `normalize_contigs` to `true` for GRCh38 sources using the alternate `chr` prefix or mitochondrial name. Frequency and count fields must be numeric with VCF Number `1`, `A`, or `R`. An omitted field uses `null` and an associated kind of `unknown`. For regional sources, set `contigs` to the covered chromosome names in the reference FASTA. Use held-out cohort exports when evaluating independent samples.
 
 SVDB 2.12.2 selects a geometric match for supported DEL, INS, DUP, and INV alleles. Sources default to PASS or unfiltered records (`pass_only`) and a 50 bp minimum (`min_sv_size`). The optional `matching` object accepts `overlap` (0.7), `bnd_distance` (2,000 bp), `ins_distance` (50 bp), `ins_svlen_ratio` (0.8), and `ins_seq_similarity` (0). Source IDs start with a letter, allow letters, digits and underscores, and are uppercased in the output.
 
@@ -72,8 +91,7 @@ Each source adds `POP_<ID>_*` INFO fields for match status, frequency, count and
 
 ```bash
 nextflow run pipelines/sv-annotate -profile slurm,singularity \
-    --input samples.csv --fasta refs/GRCh38.fa \
-    --resources annotation.json --outdir results/sv-annotate
+    --input samples.csv --outdir results/sv-annotate
 ```
 
 Submit from the project directory containing the `util_pipelines/` checkout. The first two arguments set the samplesheet and output directory. Add Nextflow options after them, such as `-c sv-annotate.config` for site overrides. Set `UTIL_PIPELINES_DIR` to use another checkout or `NXF_WORK` to set the work directory. [Slurm launch script](../../examples/sv-annotate.slurm.sh)
@@ -82,9 +100,10 @@ Submit from the project directory containing the `util_pipelines/` checkout. The
 mkdir -p slurm_logs
 sbatch util_pipelines/examples/sv-annotate.slurm.sh \
     results/sv-call/samplesheet.csv results/sv-annotate \
-    --fasta refs/GRCh38.fa --resources sv-annotate.resources.json \
     --rank_models lund,stockholm
 ```
+
+The Slurm profile requests 10 CPUs and 50 GB for VEP, 2 CPUs and 20 GB for AnnotSV, and 2 CPUs and 10 GB for the Lund LoqusDB query, following the corresponding OLWGS Hopper tasks. Each request applies per sample. The Slurm template requests 4 CPUs and 4 GB for the Nextflow controller. Use `-c` to override task resources for a run.
 
 ### Select models and categories
 

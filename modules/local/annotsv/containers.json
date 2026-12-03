@@ -1,0 +1,4 @@
+{
+    "3.4.4": "quay.io/biocontainers/annotsv:3.4.4--py312hdfd78af_0",
+    "3.5.9": "quay.io/biocontainers/annotsv:3.5.9--hdfd78af_0"
+}

@@ -12,7 +12,8 @@ workflow ANNOTATE_POPULATION {
 
     main:
     population_script = channel.value(scripts.resolve('population.py'))
-    POPULATION_PREPARE_SOURCE(channel.fromList(sources), channel.value(fai), population_script)
+    POPULATION_PREPARE_SOURCE(channel.fromList(sources), channel.value(fai), population_script,
+                              channel.value(scripts.resolve('contig_aliases.py')))
     POPULATION_PREPARE_QUERY(variants, population_script)
     pairs = POPULATION_PREPARE_QUERY.out.query.combine(POPULATION_PREPARE_SOURCE.out.bundle)
     POPULATION_MATCH(pairs, channel.value(scripts.resolve('match.py')))

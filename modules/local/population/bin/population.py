@@ -35,7 +35,8 @@ INFO_FIELDS = {
 def source_config(path):
     source = json.loads(path.read_text())
     allowed = {"id", "assembly", "version", "frequency_field", "count_field", "frequency_kind",
-               "count_kind", "pass_only", "min_sv_size", "contigs", "matching", "frequency_info"}
+               "count_kind", "pass_only", "min_sv_size", "contigs", "matching", "frequency_info",
+               "normalize_contigs"}
     unknown = source.keys() - allowed
     if unknown:
         raise ValueError(f"Unknown population source keys: {', '.join(sorted(unknown))}")
@@ -67,6 +68,8 @@ def source_config(path):
     source.setdefault("pass_only", True)
     if type(source["min_sv_size"]) is not int or source["min_sv_size"] < 1 or type(source["pass_only"]) is not bool:
         raise ValueError("min_sv_size must be a positive integer and pass_only must be boolean")
+    if type(source.get("normalize_contigs", False)) is not bool:
+        raise ValueError("normalize_contigs must be boolean")
     contigs = source.get("contigs")
     if contigs is not None and (not isinstance(contigs, list) or not contigs
                                 or any(not isinstance(contig, str) or not contig for contig in contigs)
@@ -139,9 +142,9 @@ def comparison_header(contigs):
     return header
 
 
-def comparison_record(header, record, item, token):
+def comparison_record(header, record, item, token, chrom):
     kind, length, end, alt = item
-    row = header.new_record(contig=record.contig, start=record.start, stop=end,
+    row = header.new_record(contig=chrom, start=record.start, stop=end,
                             id=str(token), alleles=(record.ref, alt))
     row.info["SVTYPE"] = kind
     row.info["SVLEN"] = -length if kind == "DEL" else length
@@ -163,12 +166,20 @@ def prepare_source(config):
     counts = Counter()
     with pysam.VariantFile(str(snapshot)) as vcf:
         vcf.subset_samples([])
-        shared = [chrom for chrom in vcf.header.contigs if chrom in reference]
+        if source.get("normalize_contigs"):
+            from contig_aliases import match_contigs, vcf_contigs
+
+            source_contigs = list(vcf.header.contigs) or vcf_contigs(snapshot)
+            contig_map = match_contigs(source_contigs, reference)
+        else:
+            contig_map = {chrom: chrom for chrom in vcf.header.contigs if chrom in reference}
+        shared = list(contig_map.values())
         contigs = source.get("contigs") or shared
         if not contigs or set(contigs) - set(shared):
             raise ValueError(f"{name} must declare contigs shared with the reference FASTA")
-        for chrom in contigs:
-            if vcf.header.contigs[chrom].length not in (None, reference[chrom]):
+        contig_map = {source_chrom: chrom for source_chrom, chrom in contig_map.items() if chrom in contigs}
+        for source_chrom, chrom in contig_map.items():
+            if source_chrom in vcf.header.contigs and vcf.header.contigs[source_chrom].length not in (None, reference[chrom]):
                 raise ValueError(f"{name} and the reference disagree on contig length for {chrom}")
         for field in (source["frequency_field"], source["count_field"]):
             if field and (field not in vcf.header.info or vcf.header.info[field].type not in ("Integer", "Float")
@@ -183,7 +194,8 @@ def prepare_source(config):
             db.execute("CREATE TABLE alleles (token INTEGER PRIMARY KEY, id TEXT, allele INTEGER, freq REAL, count INTEGER)")
             for ordinal, record in enumerate(vcf, 1):
                 counts["records_read"] += 1
-                if record.contig not in header.contigs or (source["pass_only"] and set(record.filter) - {"PASS", "."}):
+                chrom = contig_map.get(record.contig)
+                if not chrom or (source["pass_only"] and set(record.filter) - {"PASS", "."}):
                     counts["records_excluded"] += 1
                     continue
                 for allele in range(1, len(record.alts or ()) + 1):
@@ -191,7 +203,7 @@ def prepare_source(config):
                     if item is None or item[1] < source["min_sv_size"]:
                         counts["alleles_excluded"] += 1
                         continue
-                    if item[2] > reference[record.contig]:
+                    if item[2] > reference[chrom]:
                         raise ValueError(f"{name} comparison allele lies outside {record.contig} at {record.pos}")
                     freq = allele_value(record, source["frequency_field"], allele)
                     count = allele_value(record, source["count_field"], allele)
@@ -201,7 +213,7 @@ def prepare_source(config):
                         raise ValueError(f"Invalid count in {name} at {record.contig}:{record.pos}")
                     counts["alleles_prepared"] += 1
                     token = counts["alleles_prepared"]
-                    row = comparison_record(header, record, item, token)
+                    row = comparison_record(header, record, item, token, chrom)
                     row.info["POP_INDEX"], row.info["POP_DUMMY"] = token, 0.0
                     output.write(row)
                     db.execute("INSERT INTO alleles VALUES (?, ?, ?, ?, ?)",
@@ -221,7 +233,7 @@ def prepare_query():
             for index, record in enumerate(source, 1):
                 item = event(record) if len(record.alts or ()) == 1 else None
                 if item is not None:
-                    query.write(comparison_record(header, record, item, index))
+                    query.write(comparison_record(header, record, item, index, record.contig))
 
 
 def match_indices(path, expected):

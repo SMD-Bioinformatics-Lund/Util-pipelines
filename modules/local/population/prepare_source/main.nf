@@ -11,6 +11,7 @@ process POPULATION_PREPARE_SOURCE {
     tuple val(source), path('snapshot.vcf')
     path 'reference.fa.fai'
     path 'population.py'
+    path 'contig_aliases.py'
 
     output:
     tuple val(source.id), path("${source.id}"), emit: bundle

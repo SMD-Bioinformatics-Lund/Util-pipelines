@@ -2,14 +2,15 @@ process VEP_SV {
     tag { meta.id }
     label 'process_medium'
 
-    conda 'bioconda::ensembl-vep=115.2'
-    container 'quay.io/biocontainers/ensembl-vep:115.2--pl5321h2a3209d_1'
+    conda { "bioconda::ensembl-vep=${version}" }
+    container { image }
 
     input:
     tuple val(meta), path('variants.vcf')
     tuple path('reference.fa'), path('reference.fa.fai')
     tuple path('cache'), path('plugins'), path(synonyms, stageAs: 'synonyms/*'),
           path('gnomad.vcf.gz'), path('gnomad.vcf.gz.tbi')
+    tuple val(version), val(image)
     path(pli, stageAs: 'pli_values.txt')
 
     output:

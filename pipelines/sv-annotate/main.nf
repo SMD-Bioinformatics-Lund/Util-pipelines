@@ -27,8 +27,8 @@ workflow {
 
     def rows = readSamplesheet(params.input, file("${projectDir}/assets/schema_input.json"), 'vcf')
     def ref = referenceFiles(params.fasta)
-    def resources = annotationResources(params.resources)
     def scripts = file("${projectDir}/../../modules/local")
+    def resources = annotationResources(params.resources, scripts)
     def models = rankModels(params.rank_models)
     def vep_resources = [resources.vep_cache, resources.vep_plugins, resources.vep_synonyms,
                          resources.gnomad_sv, resources.gnomad_index]
@@ -53,14 +53,16 @@ workflow {
     ANNOTATION_PREPARE(QUERY_IDS.out.vcf, channel.value(ref[1]),
                        channel.value(scripts.resolve('annotation_prepare/bin/prepare.py')), requirements)
     variants = ANNOTATION_PREPARE.out.variants
-    VEP_SV(variants, channel.value(ref), channel.value(vep_resources),
+    VEP_SV(variants, channel.value(ref), channel.value(vep_resources), channel.value(resources.tools.vep),
            requirements.map { it.pli ? resources.vep_pli : [] })
-    ANNOTSV(variants, channel.value(resources.annotsv_db))
+    ANNOTSV(variants, channel.value(resources.annotsv_db), channel.value(resources.tools.annotsv))
 
     annotated = variants.join(VEP_SV.out.vcf, failOnMismatch: true)
                         .join(ANNOTSV.out.tsv, failOnMismatch: true)
     if (resources.artefact_vcf) {
-        SVDB_QUERY(variants, channel.value(resources.artefact_vcf))
+        SVDB_QUERY(variants, channel.value(resources.artefact_vcf),
+                   channel.value(resources.artefact_normalize_contigs),
+                   channel.value(scripts.resolve('population/bin/contig_aliases.py')))
         annotated = annotated.join(SVDB_QUERY.out.vcf, failOnMismatch: true)
     } else {
         annotated = annotated.map { meta, vcf, vep, annotsv -> tuple(meta, vcf, vep, annotsv, []) }
@@ -213,15 +215,31 @@ def rankModels(value) {
     }
 }
 
-def annotationResources(value) {
+def annotationResources(value, modules) {
     def config = inputPath(value, launchDir, '--resources')
     def resources = new JsonSlurper().parse(config.toFile())
     def directories = ['vep_cache', 'vep_plugins', 'annotsv_db']
     def required = directories + ['vep_synonyms', 'gnomad_sv']
     def dbvar = ['dbvar_del', 'dbvar_dup', 'dbvar_ins', 'dbvar_headers']
     def optional = dbvar + ['omim_morbid', 'artefact_vcf', 'vep_pli', 'genmod_reduced_penetrance']
-    if (!(resources instanceof Map) || !resources.keySet().every { it in (required + optional + 'population_sources') }) {
+    def defaults = [vep: '115.2', annotsv: '3.5.9']
+    def version_keys = defaults.keySet().collect { "${it}_version".toString() }
+    def allowed = required + optional + version_keys + ['population_sources', 'artefact_normalize_contigs']
+    if (!(resources instanceof Map) || !resources.keySet().every { it in allowed }) {
         error '--resources must be a JSON object with the keys documented in the annotation README'
+    }
+    def tools = defaults.collectEntries { tool, default_version ->
+        def key = "${tool}_version".toString()
+        def version = resources.get(key, default_version)
+        def images = new JsonSlurper().parse(modules.resolve("${tool}/containers.json").toFile())
+        if (!images.containsKey(version)) {
+            error "${key} must be one of ${images.keySet().join(', ')}"
+        }
+        [(tool): tuple(version, images[version])]
+    }
+    def normalize_artefacts = resources.get('artefact_normalize_contigs', false)
+    if (!(normalize_artefacts instanceof Boolean)) {
+        error 'artefact_normalize_contigs must be true or false'
     }
     if (dbvar.any { resources[it] } && !dbvar.every { resources[it] }) {
         error 'Provide all four dbVar resources together'
@@ -231,6 +249,8 @@ def annotationResources(value) {
     }
     paths.gnomad_index = inputPath("${paths.gnomad_sv}.tbi", config.parent, 'gnomAD VCF index')
     paths.population_sources = populationInputs(resources.get('population_sources', []), config.parent)
+    paths.artefact_normalize_contigs = normalize_artefacts
+    paths.tools = tools
     paths
 }
 

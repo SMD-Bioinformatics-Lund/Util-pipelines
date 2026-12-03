@@ -2,6 +2,7 @@
 """Check or stage the Singularity images used by this checkout."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -17,6 +18,16 @@ def module_images():
     for path in sorted(modules.rglob("main.nf")):
         for number, line in enumerate(path.read_text().splitlines(), 1):
             if not re.match(r"^\s*container\b", line):
+                continue
+            if line.strip() == "container { image }":
+                manifest = path.with_name("containers.json")
+                choices = json.loads(manifest.read_text())
+                if not isinstance(choices, dict) or not choices or any(
+                    not isinstance(image, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._/:@-]*", image)
+                    or "://" in image for image in choices.values()
+                ):
+                    raise ValueError(f"Expected literal OCI container images in {manifest}")
+                images.update(choices.values())
                 continue
             match = re.fullmatch(
                 r"""\s*container\s+(['"])(?:docker://)?([a-zA-Z0-9][a-zA-Z0-9._/:@-]*)\1\s*(?://.*)?""",

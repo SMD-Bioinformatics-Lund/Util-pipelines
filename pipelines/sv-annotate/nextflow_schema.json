@@ -27,7 +27,7 @@
         },
         "resources": {
             "type": "string",
-            "description": "JSON specifying annotation resource paths.",
+            "description": "Annotation resource JSON. Defaults to the bundled OLWGS Hopper and Lund Nallo paths.",
             "format": "file-path",
             "exists": true
         },
