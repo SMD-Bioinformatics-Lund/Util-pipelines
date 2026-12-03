@@ -76,6 +76,16 @@ nextflow run pipelines/sv-annotate -profile slurm,singularity \
     --resources annotation.json --outdir results/sv-annotate
 ```
 
+Submit from the project directory containing the `util_pipelines/` checkout. The first two arguments set the samplesheet and output directory. Add Nextflow options after them, such as `-c sv-annotate.config` for site overrides. Set `UTIL_PIPELINES_DIR` to use another checkout or `NXF_WORK` to set the work directory. [Slurm launch script](../../examples/sv-annotate.slurm.sh)
+
+```bash
+mkdir -p slurm_logs
+sbatch util_pipelines/examples/sv-annotate.slurm.sh \
+    results/sv-call/samplesheet.csv results/sv-annotate \
+    --fasta refs/GRCh38.fa --resources sv-annotate.resources.json \
+    --rank_models lund,stockholm
+```
+
 ### Select models and categories
 
 The default is the bundled Lund INI, named v5.3 with internal version 5.1. Use `--rank_models lund,stockholm` to score both presets in one run. The Stockholm preset stages the pinned Clinical Genomics Nallo v1.1 SV INI from GitHub and verifies its checksum. Use `--rank_models custom.ini` for one local model, including an offline copy of the Stockholm INI. [Lund INI](assets/sv_rank_model_v5.3.ini) · [Stockholm INI](https://github.com/Clinical-Genomics/reference-files/blob/1b19127064b554727754e18976fbfaf0051d04f7/nallo/rank_model/grch38_rank_model_svs_-v1.1-.ini)

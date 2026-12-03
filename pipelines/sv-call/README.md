@@ -74,7 +74,7 @@ Sawfish CNV calling uses `cnv_excluded_regions` and the appropriate `cnv_expecte
 
 Short-read requests follow the OLWGS whole-genome caller settings. GATK runs the stages sequentially in one task with the peak CPU and memory requests and the sum of the stage times. Its Java heap is capped at 20 GiB for read counting and ploidy and 25 GiB for calling and postprocessing.
 
-Each Nextflow run allows one active Manta task. Manta passes the task CPU and memory requests to its workflow as `-j` and `-g`. Override the process selectors in a site config when needed. [Caller resource defaults](nextflow.config)
+Manta passes the task CPU and memory requests to its workflow as `-j` and `-g`. Override the process selectors in a site config when needed. [Caller resource defaults](nextflow.config)
 
 ### Reuse caller settings
 
