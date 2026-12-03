@@ -66,7 +66,7 @@ def prepare(settings, resources):
         raise ValueError(f"{settings['label']} needs population_sources with frequency_info for "
                          f"{', '.join(sorted(missing))}")
     if pli and not resources["vep_pli"]:
-        raise ValueError(f"{settings['label']} needs vep_pli and pLI.pm in vep_plugins for pLI evidence")
+        raise ValueError(f"{settings['label']} needs a vep_pli values table and a compatible pLI.pm plugin")
     if inheritance and not resources["genmod_reduced_penetrance"]:
         raise ValueError(f"{settings['label']} needs genmod_reduced_penetrance for inheritance evidence")
 

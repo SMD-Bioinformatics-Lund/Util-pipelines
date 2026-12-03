@@ -32,8 +32,12 @@ workflow {
     def models = rankModels(params.rank_models)
     def vep_resources = [resources.vep_cache, resources.vep_plugins, resources.vep_synonyms,
                          resources.gnomad_sv, resources.gnomad_index]
+    def site_pli = resources.vep_plugins.resolve('pLI.pm').toFile()
+    def has_site_pli = site_pli.isFile() && site_pli.canRead() && site_pli.length() > 0
+    def bundled_pli = resources.tools.vep[0] == '114.2' && !has_site_pli ?
+        scripts.resolve('vep/assets/release-114/pLI.pm') : []
     def model_resources = [
-        vep_pli: resources.vep_pli && resources.vep_plugins.resolve('pLI.pm').toFile().isFile(),
+        vep_pli: resources.vep_pli && (has_site_pli || bundled_pli),
         genmod_reduced_penetrance: resources.genmod_reduced_penetrance != null,
         population_frequency_info: resources.population_sources.collect { source, vcf -> source.frequency_info }.findAll()
     ]
@@ -54,7 +58,7 @@ workflow {
                        channel.value(scripts.resolve('annotation_prepare/bin/prepare.py')), requirements)
     variants = ANNOTATION_PREPARE.out.variants
     VEP_SV(variants, channel.value(ref), channel.value(vep_resources), channel.value(resources.tools.vep),
-           requirements.map { it.pli ? resources.vep_pli : [] })
+           requirements.map { it.pli ? tuple(resources.vep_pli, bundled_pli) : tuple([], []) })
     ANNOTSV(variants, channel.value(resources.annotsv_db), channel.value(resources.tools.annotsv))
 
     annotated = variants.join(VEP_SV.out.vcf, failOnMismatch: true)

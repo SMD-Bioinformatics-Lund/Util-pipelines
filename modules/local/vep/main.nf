@@ -11,17 +11,24 @@ process VEP_SV {
     tuple path('cache'), path('plugins'), path(synonyms, stageAs: 'synonyms/*'),
           path('gnomad.vcf.gz'), path('gnomad.vcf.gz.tbi')
     tuple val(version), val(image)
-    path(pli, stageAs: 'pli_values.txt')
+    tuple path(pli, stageAs: 'pli_values.txt'), path(bundled_pli, stageAs: 'bundled/pLI.pm')
 
     output:
     tuple val(meta), path('vep.vcf'), emit: vcf
 
     script:
     def pli_args = pli ? '--plugin pLI,pli_values.txt' : ''
+    def plugin_dir = bundled_pli ? 'plugins_with_pli' : 'plugins'
+    def plugin_setup = bundled_pli ? '''
+        mkdir -p plugins_with_pli
+        ln -sfn "$PWD"/plugins/* plugins_with_pli/
+        ln -sfn ../bundled/pLI.pm plugins_with_pli/pLI.pm
+    ''' : ''
     """
     if grep -qm1 '^[^#]' variants.vcf; then
+        ${plugin_setup}
         vep --input_file variants.vcf --output_file vep.vcf --format vcf --vcf --no_stats \\
-            --offline --cache --merged --assembly GRCh38 --dir_cache cache --dir_plugins plugins \\
+            --offline --cache --merged --assembly GRCh38 --dir_cache cache --dir_plugins ${plugin_dir} \\
             --fasta reference.fa --fork ${task.cpus} --symbol --canonical --sift b --polyphen b \\
             --ccds --hgvs --numbers --domains --regulatory --protein --biotype --af --af_1kg \\
             --max_af --pubmed --uniprot --mane --tsl --appris --variant_class --gene_phenotype --mirna \\

@@ -24,7 +24,7 @@ The [default resource JSON](assets/resources.hopper-nallo.json) uses the OLWGS H
 | Core annotation | Hopper's merged VEP 114 cache, LoFtool plugins, chromosome synonyms, indexed gnomAD v4.1 SV VCF and AnnotSV annotations. The corresponding tools are VEP 114.2 and AnnotSV 3.4.4. |
 | Additional Lund evidence | Hopper's morbid-gene list, dbVar BEDs and headers, and short-read WGS LoqusDB export. |
 | Stockholm-style allele frequencies | Lund Nallo's CoLoRSdb v1.2.0 and long-read gnomAD VCF. The Nallo config identifies the gnomAD test export by path. The population manifest records its checksum. |
-| Stockholm-style gene and inheritance evidence | Lund Nallo's pLI values and reduced-penetrance gene list. The Hopper plugin directory must contain `pLI.pm` for VEP 114. |
+| Stockholm-style gene and inheritance evidence | Lund Nallo's pLI values and reduced-penetrance gene list. VEP 114.2 uses the bundled `pLI.pm` when the configured plugin directory lacks a readable copy. |
 | Stockholm-style local recurrence | The PacBio long-read WGS LoqusDB SV snapshot dated 2026-11-23 supplies case frequency through `Frq`. |
 
 Use independent, dated LoqusDB exports for evaluation if the default exports include cases under study. Set `artefact_vcf` for Lund and the `LOQUSDB_LR` population source for Stockholm. The default paths come from OLWGS `configs/nextflow.hopper.config` at revision `36123d6`, the [pinned Lund Nallo configuration](https://github.com/SMD-Bioinformatics-Lund/config-files/tree/cc2c92e4938b2f85ee20a9d4b53a73689a976c43/nextflow/nallo), and the November 2026 LoqusDB snapshot.
@@ -129,8 +129,10 @@ The Stockholm preset uses the shared annotation resources above. The enabled cat
 | Category | Additional resources |
 | --- | --- |
 | `allele_frequency` | Three `population_sources` entries. Set `frequency_info` to `gnomad_af` and `colorsdb_af` for allele frequency, and to `clinical_genomics_loqusFrq` for case frequency. Each entry specifies its own snapshot and the corresponding `frequency_field`. |
-| `gene_intolerance_prediction` | `vep_pli` points to the pLI values TSV. Put `pLI.pm` for your VEP release in `vep_plugins`. The workflow adds the highest transcript pLI rounded to two decimal places. |
+| `gene_intolerance_prediction` | `vep_pli` points to the pLI values TSV. VEP 114.2 can use the bundled plugin. For VEP 115.2, supply `pLI.pm` for that release in `vep_plugins`. The workflow adds the highest transcript pLI rounded to two decimal places. |
 | `inheritance_models` | `genmod_reduced_penetrance` points to the gene list consumed by GENMOD. Each single-sample VCF is modeled as a proband with PED phenotype 2 and the sex from the samplesheet. |
+
+The bundled `pLI.pm` comes from Ensembl VEP plugins release 114 at commit `449b545` and enables pLI for structural-variant transcript overlaps. Nextflow makes it available alongside the configured LoFtool files in the task directory. Supply a plugin with SV support when using your own copy. [Ensembl source](https://github.com/Ensembl/VEP_plugins/blob/449b545931ef4a47e0bc0e7b65db4cf27dc73256/pLI.pm) · [Apache 2.0 license](../../modules/local/vep/assets/release-114/LICENSE)
 
 Mapped Stockholm frequency sources default to 70% reciprocal overlap, 1 kb breakend distance, 100 bp insertion distance and a 0.5 insertion length ratio. Supply per-source `matching` settings to reproduce a particular run or test other policies. A source's matching status stays available in `population.tsv`. The workflow exports base GENMOD scores for the singleton comparison. [Nallo matching defaults](https://github.com/genomic-medicine-sweden/nallo/blob/0.13.0/nextflow.config) · [Nallo inheritance stages](https://github.com/genomic-medicine-sweden/nallo/blob/0.13.0/subworkflows/local/rank_variants/main.nf)
 
