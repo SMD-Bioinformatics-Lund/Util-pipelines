@@ -107,7 +107,7 @@ The Slurm profile requests 10 CPUs and 50 GB for VEP, 2 CPUs and 20 GB for Annot
 
 ### Select models and categories
 
-The default is the bundled Lund INI, named v5.3 with internal version 5.1. Use `--rank_models lund,stockholm` to score both presets in one run. The Stockholm preset stages the pinned Clinical Genomics Nallo v1.1 SV INI from GitHub and verifies its checksum. Use `--rank_models custom.ini` for one local model, including an offline copy of the Stockholm INI. [Lund INI](assets/sv_rank_model_v5.3.ini) · [Stockholm INI](https://github.com/Clinical-Genomics/reference-files/blob/1b19127064b554727754e18976fbfaf0051d04f7/nallo/rank_model/grch38_rank_model_svs_-v1.1-.ini)
+Use `--rank_models lund,stockholm` to score both presets in one run. Nextflow stages both INIs from the checkout and verifies their pinned SHA-256 checksums before applying category selections. The default Lund INI is named v5.3 with internal version 5.1. The bundled Stockholm INI is the Clinical Genomics Nallo SV v1.1 model at revision `1b19127`. Its GitHub URL in `model.json` records its origin. Use `--rank_models custom.ini` for a local custom model. [Lund INI](assets/sv_rank_model_v5.3.ini) · [Bundled Stockholm INI](assets/grch38_rank_model_svs_-v1.1-.ini) · [Upstream Stockholm INI](https://github.com/Clinical-Genomics/reference-files/blob/1b19127064b554727754e18976fbfaf0051d04f7/nallo/rank_model/grch38_rank_model_svs_-v1.1-.ini)
 
 To combine custom models and presets or disable categories, pass a JSON file as `--rank_models models.json`. Use a unique `label` for each output and either `preset` or `ini`. Relative INI paths resolve beside the JSON. Category names are case-sensitive and come from the selected INI's `[Categories]` section.
 
@@ -155,3 +155,5 @@ Ranks are computed for PASS and unfiltered SVs with VEP consequences. The ranked
 | `samplesheet.csv` | Published ranked VCF paths for downstream analysis. |
 
 With an explicit `--rank_models` selection, the rank files are under `samples/<label>/models/<model>/` and `rankings.csv` lists the VCFs with their model labels. Select one model's rows when using that index as a downstream samplesheet. The [GIAB rank report](../sv-benchmark/#compare-rank-scores) reads saved score tables and benchmark decisions.
+
+For known clinical SVs, identify candidate alleles from review windows and compare both presets directly on Hopper. [Clinical evaluation inputs, Slurm commands and outputs](clinical-evaluation.md)

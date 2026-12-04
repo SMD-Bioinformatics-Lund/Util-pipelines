@@ -20,6 +20,8 @@ Paths in an input CSV can be absolute or relative to that CSV. Downsampling publ
 
 The `slurm` profile defaults worker jobs to `grace-lowest`. The Slurm launch scripts submit the Nextflow controller to `grace-low`. [SV calling template](examples/sv-call.slurm.sh) · [SV merging template](examples/sv-merge.slurm.sh) · [SV annotation template](examples/sv-annotate.slurm.sh) · [GIAB benchmarking template](examples/sv-benchmark.slurm.sh)
 
+Run paired Lund/Stockholm rank evaluation on Hopper for clinical targets or the public HG002 benchmark. [Clinical target evaluation](pipelines/sv-annotate/clinical-evaluation.md) · [HG002 rank workflow](pipelines/sv-benchmark/README.md#compare-rank-scores)
+
 ## Shared references
 
 Set standard reference paths once in [`conf/references.config`](conf/references.config). Each pipeline loads the settings it supports. Use absolute paths accessible from the compute nodes and fill in the resources your workflows use.

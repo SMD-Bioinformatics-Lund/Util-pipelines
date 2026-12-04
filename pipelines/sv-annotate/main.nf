@@ -166,11 +166,12 @@ def rankingDirectory(label, model) {
 def rankModels(value) {
     def presets = [
         lund: [
-            source: "${projectDir}/assets/sv_rank_model_v5.3.ini".toString(),
+            asset: 'sv_rank_model_v5.3.ini',
             sha256: '541c9a9d5cb7677cae6a1d55912298858733c3d80bd34ed2ee3c077cb3ca4478'
         ],
         stockholm: [
-            source: 'https://raw.githubusercontent.com/Clinical-Genomics/reference-files/1b19127064b554727754e18976fbfaf0051d04f7/nallo/rank_model/grch38_rank_model_svs_-v1.1-.ini',
+            asset: 'grch38_rank_model_svs_-v1.1-.ini',
+            upstream: 'https://raw.githubusercontent.com/Clinical-Genomics/reference-files/1b19127064b554727754e18976fbfaf0051d04f7/nallo/rank_model/grch38_rank_model_svs_-v1.1-.ini',
             sha256: 'f45f4326ef43e9498bd7140ac981b925c10f58aaf6b68dc0d6f075f8a8c3d60e'
         ]
     ]
@@ -212,7 +213,9 @@ def rankModels(value) {
         def model = [label: label, disable_categories: disabled]
         if (entry.preset) {
             def spec = presets[entry.preset]
-            return tuple(model + spec + [preset: entry.preset], file(spec.source, checkIfExists: true))
+            def ini = file("${projectDir}/assets/${spec.asset}", checkIfExists: true)
+            def provenance = [source: spec.upstream ?: ini.toString(), sha256: spec.sha256, preset: entry.preset]
+            return tuple(model + provenance, ini)
         }
         def ini = inputPath(entry.ini, base, "INI for rank configuration '${label}'")
         tuple(model + [source: ini.toString()], ini)

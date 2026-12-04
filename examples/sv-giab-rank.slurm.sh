@@ -1,0 +1,76 @@
+#!/bin/bash
+#SBATCH --job-name=sv-giab-rank
+#SBATCH --output=slurm_logs/%x-%j.log
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=4G
+#SBATCH --time=7-00:00:00
+#SBATCH --partition=grace-low
+
+set -euo pipefail
+cd "${SLURM_SUBMIT_DIR:-$PWD}"
+if (( $# < 2 )); then
+    echo "Usage: $0 MERGED.csv OUTDIR [--label LABEL] [--fasta FASTA] [--resources JSON]" >&2
+    echo "       [--truth_vcf VCF] [--truth_bed BED] [--reuse-annot OUTDIR] [--reuse-benchmark OUTDIR]" >&2
+    exit 2
+fi
+repo_dir=$(realpath "${UTIL_PIPELINES_DIR:-$PWD/util_pipelines}")
+sheet=$(realpath "$1")
+outdir=$(realpath -m "$2")
+work_dir=$(realpath -m "${NXF_WORK:-$PWD/work/sv-giab-rank}")
+shift 2
+annot_dir="$outdir/annotation"
+bench_dir="$outdir/benchmark"
+run_annot=1
+run_bench=1
+selection=()
+shared=()
+annotation=()
+benchmark=()
+while (( $# )); do
+    if (( $# < 2 )); then echo "Missing value for $1" >&2; exit 2; fi
+    case "$1" in
+        --label) selection+=(--label "$2") ;;
+        --fasta|-c) shared+=("$1" "$(realpath "$2")") ;;
+        --resources) annotation+=("$1" "$(realpath "$2")") ;;
+        --truth_vcf|--truth_bed|--regions) benchmark+=("$1" "$(realpath "$2")") ;;
+        --reuse-annot) annot_dir=$(realpath "$2"); run_annot=0; selection+=(--reuse-annot) ;;
+        --reuse-benchmark) bench_dir=$(realpath "$2"); run_bench=0; selection+=(--reuse-benchmark) ;;
+        *) echo "Unknown GIAB rank option: $1" >&2; exit 2 ;;
+    esac
+    shift 2
+done
+
+python3 "$repo_dir/bin/sv-giab-rank-inputs.py" --input "$sheet" --outdir "$outdir" \
+    --annot "$annot_dir" --benchmark "$bench_dir" "${selection[@]}"
+
+if (( run_annot || run_bench )); then
+    module load Java/17.0.6
+    module load singularity/3.8.0
+    module load nextflow/25.10.0
+fi
+
+if (( run_annot )); then
+    mkdir -p "$outdir/launch/annotation"
+    (
+        cd "$outdir/launch/annotation"
+        nextflow run "$repo_dir/pipelines/sv-annotate" -profile slurm,singularity \
+            -work-dir "$work_dir/annotation" -resume --input "$outdir/queries.csv" --outdir "$annot_dir" \
+            --rank_models lund,stockholm "${shared[@]}" "${annotation[@]}"
+    )
+fi
+if (( run_bench )); then
+    mkdir -p "$outdir/launch/benchmark"
+    (
+        cd "$outdir/launch/benchmark"
+        nextflow run "$repo_dir/pipelines/sv-benchmark" -profile slurm,singularity \
+            -work-dir "$work_dir/benchmark" -resume --input "$outdir/queries.csv" --outdir "$bench_dir" \
+            "${shared[@]}" "${benchmark[@]}"
+    )
+fi
+python3 "$repo_dir/bin/sv-giab-rank-report.py" \
+    --input "$outdir/ranks.csv" --outdir "$outdir/report" --top-k 50
+for k in 10 50 100; do
+    python3 "$repo_dir/bin/sv-rank-attribution.py" --giab-alleles "$outdir/report/giab_rank_alleles.tsv" \
+        --outdir "$outdir/report/k$k" --top-k "$k"
+done

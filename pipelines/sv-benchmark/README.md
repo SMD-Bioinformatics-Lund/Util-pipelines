@@ -78,6 +78,22 @@ A call contributes to each stratum that overlaps its reference span or insertion
 
 ## Compare rank scores
 
+For the HG002 Lund/Stockholm comparison, one Slurm launcher prepares a public HG002 sheet, runs paired annotation and primary Truvari benchmarking on the same frozen VCFs, then writes the rank and category-removal reports. Start with the **merged** output sheet. If starting with BAMs, run [SV calling](../sv-call/README.md) first.
+
+```bash
+mkdir -p slurm_logs
+sbatch util_pipelines/examples/sv-giab-rank.slurm.sh \
+    results/sv-call/samplesheet.csv results/giab-ranks
+```
+
+The launcher selects exact sample names `HG002` and `NA24385`, checks that each VCF has exactly that sample and preserves sex, technology and settings. If using a mixed sheet, run this selection on Hopper. For HG002 inheritance comparisons include sex `1` or `M` on the calling sheet for both technologies. Add `--label LABEL` once per desired callset. The cluster defaults provide the shared GRCh38 reference and matched v5.0q truth VCF/BED. Pass `--fasta` for the calling reference override, `--resources` for a different annotation snapshot, or `--truth_vcf` and `--truth_bed` for a different truth pair. Annotation and benchmarking have separate launch and work directories for retries.
+
+To skip a completed stage, pass `--reuse-annot /path/to/paired-annotation`, `--reuse-benchmark /path/to/benchmark-output`, or both. Supply the output root. For historical decisions without a query digest, establish the exact frozen input independently. The report reconciles query IDs, alleles and Truvari counts. If the original input or merge settings changed, benchmark the selected VCF afresh. Results are in `report/giab_rank_{alleles,summary,comparisons}.tsv` at K=50 and `report/k{10,50,100}/giab_category_effects.tsv`. The latter counts TP, FP and unassessed calls after omitting each category and reranking the full callset. [HG002 launcher](../../examples/sv-giab-rank.slurm.sh)
+
+For reuse, also verify the original reference, sex, model/resource snapshots and truth VCF/BED appropriate to that stage. If old decision IDs fail to reconcile, run a fresh benchmark on the frozen merged input.
+
+### Report from a custom manifest
+
 Run the report after benchmarking and ranking the same frozen query VCF. Pass a CSV with one row per callset and model. All paths resolve relative to the CSV. The benchmark path points to the directory containing Truvari's `summary.json` and query-side VCFs. `technology`, `caller` and `settings` are optional callset metadata.
 
 ```csv

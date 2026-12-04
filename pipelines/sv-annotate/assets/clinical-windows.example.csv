@@ -1,0 +1,4 @@
+callset,event_id,priority,chrom,start,end
+CASE_A_SR,E1,primary,chr1,100000,100500
+CASE_B_LR,E2,primary,chr3,80000,80100
+CASE_B_LR,E2,primary,chr8,34000,34100
