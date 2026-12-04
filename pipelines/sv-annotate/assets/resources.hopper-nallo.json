@@ -36,7 +36,8 @@
             "frequency_kind": "allele_frequency",
             "frequency_info": "gnomad_af",
             "count_field": "AC",
-            "count_kind": "allele_count"
+            "count_kind": "allele_count",
+            "out_of_bounds": "exclude"
         },
         {
             "id": "LOQUSDB_LR",

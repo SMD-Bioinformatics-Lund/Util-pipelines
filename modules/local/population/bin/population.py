@@ -11,6 +11,7 @@ import math
 from pathlib import Path
 import re
 import sqlite3
+import sys
 from urllib.parse import quote
 
 import pysam
@@ -36,7 +37,7 @@ def source_config(path):
     source = json.loads(path.read_text())
     allowed = {"id", "assembly", "version", "frequency_field", "count_field", "frequency_kind",
                "count_kind", "pass_only", "min_sv_size", "contigs", "matching", "frequency_info",
-               "normalize_contigs", "contig_length_kind"}
+               "normalize_contigs", "contig_length_kind", "out_of_bounds"}
     unknown = source.keys() - allowed
     if unknown:
         raise ValueError(f"Unknown population source keys: {', '.join(sorted(unknown))}")
@@ -72,6 +73,8 @@ def source_config(path):
         raise ValueError("normalize_contigs must be boolean")
     if source.setdefault("contig_length_kind", "reference") not in ("reference", "observed_max"):
         raise ValueError("contig_length_kind must be reference or observed_max")
+    if source.setdefault("out_of_bounds", "error") not in ("error", "exclude"):
+        raise ValueError("out_of_bounds must be error or exclude")
     contigs = source.get("contigs")
     if contigs is not None and (not isinstance(contigs, list) or not contigs
                                 or any(not isinstance(contig, str) or not contig for contig in contigs)
@@ -166,6 +169,7 @@ def prepare_source(config):
         checksum = hashlib.file_digest(stream, "sha256").hexdigest()
 
     counts = Counter()
+    first_out_of_bounds = None
     # Stream the snapshot sequentially. Population preparation does not use a tabix index.
     with snapshot.open("rb") as stream, pysam.VariantFile(stream) as vcf:
         vcf.subset_samples([])
@@ -217,8 +221,14 @@ def prepare_source(config):
                         counts["alleles_excluded"] += 1
                         continue
                     if not 1 <= record.pos <= item[2] <= reference[chrom]:
-                        raise ValueError(f"{name} comparison allele {record.contig}:{record.pos}-{item[2]} "
-                                         f"lies outside reference FASTA {chrom} length={reference[chrom]}")
+                        problem = (f"{name} comparison allele {record.contig}:{record.pos}-{item[2]} "
+                                   f"lies outside reference FASTA {chrom} length={reference[chrom]}")
+                        if source["out_of_bounds"] == "error":
+                            raise ValueError(problem)
+                        first_out_of_bounds = first_out_of_bounds or problem
+                        counts["alleles_out_of_bounds"] += 1
+                        counts["alleles_excluded"] += 1
+                        continue
                     freq = allele_value(record, source["frequency_field"], allele)
                     count = allele_value(record, source["count_field"], allele)
                     if freq is not None and not 0 <= freq <= 1:
@@ -236,6 +246,13 @@ def prepare_source(config):
     after = snapshot.stat()
     if (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns):
         raise ValueError(f"{name} changed while preparing the population snapshot")
+    if first_out_of_bounds:
+        rejected = counts["alleles_out_of_bounds"]
+        if not counts["alleles_prepared"]:
+            raise ValueError(f"{name} has no usable comparison alleles after excluding "
+                             f"{rejected} out of bounds. {first_out_of_bounds}")
+        print(f"WARNING: {name} excluded {rejected} out-of-bounds comparison alleles. "
+              f"First: {first_out_of_bounds}", file=sys.stderr)
     manifest = source | {"contigs": contigs, "source_sha256": checksum, "preparation_counts": dict(counts)}
     (directory / f"{name}.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
