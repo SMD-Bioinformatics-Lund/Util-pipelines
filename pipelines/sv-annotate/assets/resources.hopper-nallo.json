@@ -48,7 +48,8 @@
             "frequency_info": "clinical_genomics_loqusFrq",
             "count_field": "Obs",
             "count_kind": "case_observations",
-            "normalize_contigs": true
+            "normalize_contigs": true,
+            "contig_length_kind": "observed_max"
         }
     ]
 }

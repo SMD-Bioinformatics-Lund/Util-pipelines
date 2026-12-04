@@ -36,7 +36,7 @@ def source_config(path):
     source = json.loads(path.read_text())
     allowed = {"id", "assembly", "version", "frequency_field", "count_field", "frequency_kind",
                "count_kind", "pass_only", "min_sv_size", "contigs", "matching", "frequency_info",
-               "normalize_contigs"}
+               "normalize_contigs", "contig_length_kind"}
     unknown = source.keys() - allowed
     if unknown:
         raise ValueError(f"Unknown population source keys: {', '.join(sorted(unknown))}")
@@ -70,6 +70,8 @@ def source_config(path):
         raise ValueError("min_sv_size must be a positive integer and pass_only must be boolean")
     if type(source.get("normalize_contigs", False)) is not bool:
         raise ValueError("normalize_contigs must be boolean")
+    if source.setdefault("contig_length_kind", "reference") not in ("reference", "observed_max"):
+        raise ValueError("contig_length_kind must be reference or observed_max")
     contigs = source.get("contigs")
     if contigs is not None and (not isinstance(contigs, list) or not contigs
                                 or any(not isinstance(contig, str) or not contig for contig in contigs)
@@ -164,7 +166,8 @@ def prepare_source(config):
         checksum = hashlib.file_digest(stream, "sha256").hexdigest()
 
     counts = Counter()
-    with pysam.VariantFile(str(snapshot)) as vcf:
+    # Stream the snapshot sequentially. Population preparation does not use a tabix index.
+    with snapshot.open("rb") as stream, pysam.VariantFile(stream) as vcf:
         vcf.subset_samples([])
         if source.get("normalize_contigs"):
             from contig_aliases import match_contigs, vcf_contigs
@@ -179,8 +182,18 @@ def prepare_source(config):
             raise ValueError(f"{name} must declare contigs shared with the reference FASTA")
         contig_map = {source_chrom: chrom for source_chrom, chrom in contig_map.items() if chrom in contigs}
         for source_chrom, chrom in contig_map.items():
-            if source_chrom in vcf.header.contigs and vcf.header.contigs[source_chrom].length not in (None, reference[chrom]):
-                raise ValueError(f"{name} and the reference disagree on contig length for {chrom}")
+            if source_chrom not in vcf.header.contigs:
+                continue
+            declared = vcf.header.contigs[source_chrom].length
+            ref_length = reference[chrom]
+            if declared in (None, ref_length):
+                continue
+            # LoqusDB exports use the last observed position as the contig length.
+            if source["contig_length_kind"] == "observed_max" and 0 <= declared < ref_length:
+                continue
+            raise ValueError(f"{name} VCF {source_chrom} length={declared} ({source['contig_length_kind']}) "
+                             f"disagrees with reference FASTA {chrom} length={ref_length}. "
+                             "Check the export assembly and the calling FASTA.")
         for field in (source["frequency_field"], source["count_field"]):
             if field and (field not in vcf.header.info or vcf.header.info[field].type not in ("Integer", "Float")
                           or vcf.header.info[field].number not in (1, "A", "R")):
@@ -203,8 +216,9 @@ def prepare_source(config):
                     if item is None or item[1] < source["min_sv_size"]:
                         counts["alleles_excluded"] += 1
                         continue
-                    if item[2] > reference[chrom]:
-                        raise ValueError(f"{name} comparison allele lies outside {record.contig} at {record.pos}")
+                    if not 1 <= record.pos <= item[2] <= reference[chrom]:
+                        raise ValueError(f"{name} comparison allele {record.contig}:{record.pos}-{item[2]} "
+                                         f"lies outside reference FASTA {chrom} length={reference[chrom]}")
                     freq = allele_value(record, source["frequency_field"], allele)
                     count = allele_value(record, source["count_field"], allele)
                     if freq is not None and not 0 <= freq <= 1:
