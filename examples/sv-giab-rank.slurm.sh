@@ -70,11 +70,12 @@ if ! "${python[@]}" -c 'import sys; sys.exit(sys.version_info < (3, 10))' >/dev/
         if [[ -d "$path" ]]; then binds+=(--bind "$path"); fi
     done
     if [[ -f "$rank_models" ]]; then binds+=(--bind "$(dirname "$rank_models")"); fi
-    python=(singularity exec "${binds[@]}" "$image" python)
+    python=(singularity exec ${binds[@]+"${binds[@]}"} "$image" python)
 fi
 
+# Bash before 4.4 treats an empty array as unset under set -u.
 "${python[@]}" "$repo_dir/bin/sv-giab-rank-inputs.py" --input "$sheet" --outdir "$outdir" \
-    --annot "$annot_dir" --benchmark "$bench_dir" "${selection[@]}"
+    --annot "$annot_dir" --benchmark "$bench_dir" ${selection[@]+"${selection[@]}"}
 
 if (( run_annot )); then
     mkdir -p "$outdir/launch/annotation"
@@ -82,7 +83,7 @@ if (( run_annot )); then
         cd "$outdir/launch/annotation"
         nextflow run "$repo_dir/pipelines/sv-annotate" -profile slurm,singularity \
             -work-dir "$work_dir/annotation" -resume --input "$outdir/queries.csv" --outdir "$annot_dir" \
-            --rank_models "$rank_models" "${shared[@]}" "${annotation[@]}"
+            --rank_models "$rank_models" ${shared[@]+"${shared[@]}"} ${annotation[@]+"${annotation[@]}"}
     )
 fi
 if (( run_bench )); then
@@ -91,7 +92,7 @@ if (( run_bench )); then
         cd "$outdir/launch/benchmark"
         nextflow run "$repo_dir/pipelines/sv-benchmark" -profile slurm,singularity \
             -work-dir "$work_dir/benchmark" -resume --input "$outdir/queries.csv" --outdir "$bench_dir" \
-            "${shared[@]}" "${benchmark[@]}"
+            ${shared[@]+"${shared[@]}"} ${benchmark[@]+"${benchmark[@]}"}
     )
 fi
 "${python[@]}" "$repo_dir/bin/sv-giab-rank-report.py" \
