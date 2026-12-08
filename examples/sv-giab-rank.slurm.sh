@@ -43,14 +43,38 @@ while (( $# )); do
     shift 2
 done
 
-python3 "$repo_dir/bin/sv-giab-rank-inputs.py" --input "$sheet" --outdir "$outdir" \
-    --annot "$annot_dir" --benchmark "$bench_dir" "${selection[@]}"
-
 if (( run_annot || run_bench )); then
     module load Java/17.0.6
     module load singularity/3.8.0
     module load nextflow/25.10.0
 fi
+
+python=("${UTIL_PIPELINES_PYTHON:-python3}")
+if ! "${python[@]}" -c 'import sys; sys.exit(sys.version_info < (3, 10))' >/dev/null 2>&1; then
+    if [[ -n "${UTIL_PIPELINES_PYTHON:-}" ]]; then
+        echo 'UTIL_PIPELINES_PYTHON must point to a Python 3.10 or later executable.' >&2
+        exit 1
+    fi
+    if ! command -v singularity >/dev/null; then
+        module load singularity/3.8.0
+    fi
+    image_tag=pysam:0.24.1--py312hf5ad864_0
+    cache_dir=${NXF_SINGULARITY_CACHEDIR:-/fs2/jakob/containers}
+    image="$cache_dir/quay.io-biocontainers-${image_tag/:/-}.img"
+    if [[ ! -r "$image" ]]; then
+        image="docker://quay.io/biocontainers/$image_tag"
+    fi
+    mkdir -p "$outdir"
+    binds=()
+    for path in /fs1 /fs2 "$repo_dir" "$(dirname "$sheet")" "$outdir" "$annot_dir" "$bench_dir"; do
+        if [[ -d "$path" ]]; then binds+=(--bind "$path"); fi
+    done
+    if [[ -f "$rank_models" ]]; then binds+=(--bind "$(dirname "$rank_models")"); fi
+    python=(singularity exec "${binds[@]}" "$image" python)
+fi
+
+"${python[@]}" "$repo_dir/bin/sv-giab-rank-inputs.py" --input "$sheet" --outdir "$outdir" \
+    --annot "$annot_dir" --benchmark "$bench_dir" "${selection[@]}"
 
 if (( run_annot )); then
     mkdir -p "$outdir/launch/annotation"
@@ -70,9 +94,9 @@ if (( run_bench )); then
             "${shared[@]}" "${benchmark[@]}"
     )
 fi
-python3 "$repo_dir/bin/sv-giab-rank-report.py" \
+"${python[@]}" "$repo_dir/bin/sv-giab-rank-report.py" \
     --input "$outdir/ranks.csv" --outdir "$outdir/report" --top-k 50
 for k in 10 50 100; do
-    python3 "$repo_dir/bin/sv-rank-attribution.py" --giab-alleles "$outdir/report/giab_rank_alleles.tsv" \
+    "${python[@]}" "$repo_dir/bin/sv-rank-attribution.py" --giab-alleles "$outdir/report/giab_rank_alleles.tsv" \
         --outdir "$outdir/report/k$k" --top-k "$k"
 done

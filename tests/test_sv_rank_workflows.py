@@ -131,6 +131,34 @@ class RankWorkflowTest(unittest.TestCase):
         self.assertIn("does not match the single HG002 sample", invalid.stderr)
         self.assertFalse((self.root / "invalid/queries.csv").exists())
 
+    def test_missing_host_python_uses_cached_image_for_all_helpers(self):
+        bench = self.root / "bench/settings/baseline/callsets/merged/public30x/benchmark"
+        write_decisions(bench)
+        commands = self.root / "commands"
+        commands.mkdir()
+        (commands / "python3").write_text("#!/bin/sh\nexit 127\n")
+        (commands / "singularity").write_text(
+            f"#!{sys.executable}\n"
+            "import os, sys\n"
+            "from pathlib import Path\n"
+            "args = sys.argv[2:]\n"
+            "assert sys.argv[1] == 'exec'\n"
+            "while args[0] == '--bind': args = args[2:]\n"
+            "assert args[1] == 'python'\n"
+            "with (Path.cwd() / 'images').open('a') as log: print(args[0], file=log)\n"
+            "os.execv(sys.executable, [sys.executable, *args[2:]])\n"
+        )
+        for path in commands.iterdir():
+            path.chmod(0o755)
+        self.env["PATH"] = str(commands) + os.pathsep + self.env["PATH"]
+        self.env.pop("UTIL_PIPELINES_PYTHON", None)
+        self.env["NXF_SINGULARITY_CACHEDIR"] = str(self.root)
+        image = self.root / "quay.io-biocontainers-pysam-0.24.1--py312hf5ad864_0.img"
+        image.touch()
+        self.launch(GIAB, "calls.csv", "public", "--reuse-annot", "annot", "--reuse-benchmark", "bench")
+        self.assertEqual((self.root / "images").read_text().splitlines(), [str(image)] * 5)
+        self.assertTrue((self.root / "public/report/k100/giab_category_effects.tsv").is_file())
+
     def test_fresh_stages_get_the_same_public_query_and_independent_resume_directories(self):
         write_decisions(self.root / "bench/settings/baseline/callsets/merged/public30x/benchmark")
         commands = self.root / "commands"
