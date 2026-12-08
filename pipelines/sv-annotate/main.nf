@@ -13,6 +13,7 @@ include { RANK_MODEL } from '../../modules/local/rank_model/main'
 include { GENMOD_MODELS } from '../../modules/local/genmod_models/main'
 include { GENMOD_SCORE } from '../../modules/local/genmod_score/main'
 include { RANK_EXPORT } from '../../modules/local/rank_export/main'
+include { ANNOTATED_VCF } from '../../modules/local/annotated_vcf/main'
 include { ANNOTATE_POPULATION } from '../../subworkflows/local/annotate_population'
 
 workflow {
@@ -25,11 +26,21 @@ workflow {
     log.info paramsSummaryLog(workflow)
     saveRunSettings(workflow, params)
 
-    def rows = readSamplesheet(params.input, file("${projectDir}/assets/schema_input.json"), 'vcf')
+    def aliases = [hifi: 'hifi', lr: 'hifi', lrhmw: 'hifi', shortread: 'shortread', sr: 'shortread']
+    def rows = readSamplesheet(params.input, file("${projectDir}/assets/schema_input.json"), 'vcf',
+                              null, ['technology']).collect { meta, vcf ->
+        def technology = aliases[meta.technology?.toLowerCase(Locale.ROOT)]
+        if (params.rank_models == null && !technology) {
+            error "Default ranking requires technology hifi or shortread for '${meta.id}'. Set technology in the CSV or select --rank_models explicitly."
+        }
+        tuple(meta + [technology: technology ?: meta.technology], vcf)
+    }
     def ref = referenceFiles(params.fasta)
     def scripts = file("${projectDir}/../../modules/local")
     def resources = annotationResources(params.resources, scripts)
-    def models = rankModels(params.rank_models)
+    def defaultPresets = params.rank_models == null ?
+        rows.collect { meta, vcf -> "lund-${meta.technology}".toString() }.unique() : []
+    def models = rankModels(params.rank_models, defaultPresets)
     def vep_resources = [resources.vep_cache, resources.vep_plugins, resources.vep_synonyms,
                          resources.gnomad_sv, resources.gnomad_index]
     def site_pli = resources.vep_plugins.resolve('pLI.pm').toFile()
@@ -39,19 +50,16 @@ workflow {
     def model_resources = [
         vep_pli: resources.vep_pli && (has_site_pli || bundled_pli),
         genmod_reduced_penetrance: resources.genmod_reduced_penetrance != null,
-        population_frequency_info: resources.population_sources.collect { source, vcf -> source.frequency_info }.findAll()
+        population_frequency_info: resources.population_sources.findAll { source, vcf -> source.frequency_field }
+            .collectMany { source, vcf -> ["POP_${source.id}_FREQ".toString(), source.frequency_info].findAll() }
     ]
     def enrichment_scripts = ['enrich.py', 'annotsv_join.py'].collect { scripts.resolve("lund_enrich/bin/${it}") }
     def dbvar = ['dbvar_del', 'dbvar_dup', 'dbvar_ins', 'dbvar_headers'].collect { resources[it] ?: [] }
 
     RANK_MODEL(channel.fromList(models), channel.value(model_resources),
                channel.value(scripts.resolve('rank_model/bin/prepare_model.py')))
-    requirements = RANK_MODEL.out.model
-        .map { label, ini, manifest -> new JsonSlurper().parse(manifest.toFile()) }
-        .toList()
-        .map { manifests ->
-            [pli: manifests.any { it.needs_pli }, inheritance: manifests.any { it.needs_inheritance }]
-        }
+    // Populate configured evidence once so model changes can reuse the same annotation.
+    requirements = channel.value([pli: model_resources.vep_pli, inheritance: model_resources.genmod_reduced_penetrance])
 
     QUERY_IDS(channel.fromList(rows), channel.value(scripts.resolve('query_ids/bin/query_ids.py')))
     ANNOTATION_PREPARE(QUERY_IDS.out.vcf, channel.value(ref[1]),
@@ -95,8 +103,12 @@ workflow {
         scoring_input = inheritance.passthrough.mix(GENMOD_MODELS.out.vcf)
     }
 
+    ANNOTATED_VCF(scoring_input)
     rank_input = scoring_input.join(QUERY_IDS.out.identity, failOnMismatch: true)
         .combine(RANK_MODEL.out.model)
+        .filter { meta, vcf, mapping, identity, label, ini, manifest ->
+            params.rank_models != null || label == "lund-${meta.technology}"
+        }
         .map { meta, vcf, mapping, identity, label, ini, manifest ->
             tuple(meta + [model: label], vcf, ini, manifest, identity)
         }
@@ -106,7 +118,7 @@ workflow {
                 channel.value(scripts.resolve('rank_export/bin/export_ranks.py')))
 
     rank_rows = RANK_EXPORT.out.ranks.map { meta, vcf, tbi, scores, coverage, provenance ->
-        def row = [sample: meta.sample, label: meta.id, vcf: vcf, sex: meta.sex]
+        def row = [sample: meta.sample, label: meta.id, vcf: vcf, sex: meta.sex, technology: meta.technology ?: '']
         params.rank_models != null ? row + [model: meta.model] : row
     }
     rank_details = RANK_EXPORT.out.ranks.map { meta, vcf, tbi, scores, coverage, provenance ->
@@ -116,6 +128,7 @@ workflow {
     publish:
     ranks = rank_rows
     details = rank_details
+    annotations = ANNOTATED_VCF.out.vcf
     rank_models = RANK_MODEL.out.model
     query_ids = QUERY_IDS.out.identity
     breakends = ANNOTATION_PREPARE.out.breakends
@@ -135,6 +148,9 @@ output {
     }
     details {
         path { meta, tbi, scores, coverage, provenance -> rankingDirectory(meta.id, meta.model) }
+    }
+    annotations {
+        path { meta, vcf, tbi -> "samples/${meta.id}/" }
     }
     rank_models {
         path { label, ini, manifest -> "rank_models/${label}/" }
@@ -163,12 +179,15 @@ def rankingDirectory(label, model) {
     model && params.rank_models != null ? "samples/${label}/models/${model}/" : "samples/${label}/"
 }
 
-def rankModels(value) {
+def rankModels(value, defaultPresets) {
+    def lund = [
+        asset: 'sv_rank_model_v5.3.ini',
+        sha256: '541c9a9d5cb7677cae6a1d55912298858733c3d80bd34ed2ee3c077cb3ca4478'
+    ]
     def presets = [
-        lund: [
-            asset: 'sv_rank_model_v5.3.ini',
-            sha256: '541c9a9d5cb7677cae6a1d55912298858733c3d80bd34ed2ee3c077cb3ca4478'
-        ],
+        lund: lund,
+        'lund-shortread': lund + [disable_categories: ['variant_type']],
+        'lund-hifi': lund + [disable_categories: ['variant_type'], frequency_panel: 'hifi'],
         stockholm: [
             asset: 'grch38_rank_model_svs_-v1.1-.ini',
             upstream: 'https://raw.githubusercontent.com/Clinical-Genomics/reference-files/1b19127064b554727754e18976fbfaf0051d04f7/nallo/rank_model/grch38_rank_model_svs_-v1.1-.ini',
@@ -176,7 +195,7 @@ def rankModels(value) {
         ]
     ]
     def base = launchDir
-    def names = value == null ? ['lund'] : value.split(',').collect { it.trim() }
+    def names = value == null ? defaultPresets : value.split(',').collect { it.trim() }
     def raw
     if (names && names.every { it in presets }) {
         raw = names.collect { [label: it, preset: it] }
@@ -193,8 +212,8 @@ def rankModels(value) {
 
     def labels = [] as Set
     raw.collect { entry ->
-        if (!(entry instanceof Map) || entry.keySet() - ['label', 'preset', 'ini', 'disable_categories']) {
-            error 'Rank configurations support label, preset or ini, and disable_categories'
+        if (!(entry instanceof Map) || entry.keySet() - ['label', 'preset', 'ini', 'disable_categories', 'frequency_panel']) {
+            error 'Rank configurations support label, preset or ini, disable_categories and frequency_panel'
         }
         def label = entry.label
         if (!(label instanceof String) || !(label ==~ /[A-Za-z0-9][A-Za-z0-9_.-]{0,62}/) || !labels.add(label)) {
@@ -203,16 +222,21 @@ def rankModels(value) {
         if (entry.containsKey('preset') == entry.containsKey('ini') ||
                 (entry.containsKey('preset') && !(entry.preset in presets)) ||
                 (entry.containsKey('ini') && !(entry.ini instanceof String))) {
-            error "Rank configuration '${label}' needs a lund or stockholm preset or a path in ini"
+            error "Rank configuration '${label}' needs a known preset (${presets.keySet().join(', ')}) or a path in ini"
         }
         def disabled = entry.get('disable_categories', [])
         if (!(disabled instanceof List) || disabled.any { !(it instanceof String) || !it.trim() } ||
                 disabled.toSet().size() != disabled.size()) {
             error "disable_categories for '${label}' must be an array of unique category names"
         }
-        def model = [label: label, disable_categories: disabled]
-        if (entry.preset) {
-            def spec = presets[entry.preset]
+        def spec = presets[entry.preset] ?: [:]
+        if (entry.containsKey('frequency_panel') &&
+                (!(entry.frequency_panel instanceof String) || !entry.frequency_panel.trim())) {
+            error "frequency_panel for '${label}' must be a nonempty string"
+        }
+        def model = [label: label, disable_categories: ((spec.disable_categories ?: []) + disabled).unique(),
+                     frequency_panel: entry.frequency_panel ?: spec.frequency_panel]
+        if (spec) {
             def ini = file("${projectDir}/assets/${spec.asset}", checkIfExists: true)
             def provenance = [source: spec.upstream ?: ini.toString(), sha256: spec.sha256, preset: entry.preset]
             return tuple(model + provenance, ini)
@@ -283,7 +307,7 @@ def populationInputs(sources, base) {
             error "Population source '${id}' requires a unique frequency_info name"
         }
         def vcf = inputPath(source.vcf, base, "population VCF for ${id}")
-        def settings = source.findAll { key, value -> key != 'vcf' } + [id: id]
+        def settings = source.findAll { key, value -> key != 'vcf' } + [id: id, source_path: vcf.toString()]
         tuple(settings, vcf)
     }
 }

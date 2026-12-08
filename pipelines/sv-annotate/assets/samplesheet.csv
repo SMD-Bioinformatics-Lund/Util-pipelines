@@ -1,2 +1,3 @@
-sample,vcf,sex
-HG002,calls/HG002.vcf.gz,1
+sample,label,vcf,sex,technology
+HG002,HG002-HiFi,calls/HG002.hifi.vcf.gz,1,hifi
+HG002,HG002-SR,calls/HG002.sr.vcf.gz,1,shortread

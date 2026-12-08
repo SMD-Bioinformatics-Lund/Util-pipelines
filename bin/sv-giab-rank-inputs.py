@@ -3,6 +3,7 @@
 
 import argparse
 import csv
+import json
 from pathlib import Path
 import re
 import sys
@@ -10,6 +11,22 @@ from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "modules/local/query_ids/bin"))
 from query_ids import open_vcf
+
+
+HG002_SAMPLES = {"hg002", "na24385", "na24385-topup", "giab-na24385-251219"}
+
+
+def model_labels(config):
+    if config is None:
+        return ("lund", "stockholm")
+    models = json.loads(config.read_text())
+    if not isinstance(models, list) or not models:
+        raise ValueError("Rank-model JSON must contain a nonempty array")
+    labels = [model.get("label") if isinstance(model, dict) else None for model in models]
+    if (any(not isinstance(label, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}", label)
+            for label in labels) or len(set(labels)) != len(labels)):
+        raise ValueError("Rank-model JSON requires unique, valid model labels")
+    return labels
 
 
 def check_sample(vcf, sample):
@@ -24,7 +41,7 @@ def check_sample(vcf, sample):
     raise ValueError("A selected VCF lacks a #CHROM header")
 
 
-def prepare(sheet, outdir, annot, bench, labels, reuse_benchmark, reuse_annot):
+def prepare(sheet, outdir, annot, bench, labels, reuse_benchmark, reuse_annot, models):
     seen = set()
     queries, ranks = [], []
     with sheet.open(encoding="utf-8-sig", newline="") as stream:
@@ -33,7 +50,7 @@ def prepare(sheet, outdir, annot, bench, labels, reuse_benchmark, reuse_annot):
             raise ValueError("Supply the merged VCF sheet with sample and vcf columns")
         for row in reader:
             sample = row["sample"]
-            if sample not in ("HG002", "NA24385"):
+            if (sample or "").casefold() not in HG002_SAMPLES:
                 continue
             label = row.get("label") or sample
             if labels and label not in labels:
@@ -57,13 +74,13 @@ def prepare(sheet, outdir, annot, bench, labels, reuse_benchmark, reuse_annot):
                 decisions = root / "samples" / label / "benchmark"
             if reuse_benchmark and not all((decisions / f).is_file() for f in ("summary.json", "tp-comp.vcf.gz", "fp.vcf.gz")):
                 raise ValueError(f"Missing primary Truvari decisions for HG002 callset {label} in {decisions}")
-            for model in ("lund", "stockholm"):
+            for model in models:
                 ranked = annot / "samples" / label / "models" / model / "ranked.tsv"
                 if reuse_annot and not (ranked.is_file() and ranked.with_name("ranking.json").is_file()):
                     raise ValueError(f"Missing paired {model} export for HG002 callset {label} in {annot}")
                 ranks.append((label, tech, caller, settings, vcf, decisions, model, ranked))
     if not seen or labels - seen:
-        raise ValueError("No matching HG002/NA24385 row for one or more requested labels")
+        raise ValueError("No matching public HG002 row for one or more requested labels")
     outdir.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=outdir) as tmp:
         scratch = Path(tmp)
@@ -87,9 +104,10 @@ if __name__ == "__main__":
     parser.add_argument("--reuse-benchmark", action="store_true", help="Locate and verify existing primary decision files")
     parser.add_argument("--reuse-annot", action="store_true", help="Verify existing paired rank exports")
     parser.add_argument("--label", action="append", default=[], help="Select an exact HG002 callset label (repeatable)")
+    parser.add_argument("--rank-models", type=Path, help="Rank-model JSON used for annotation")
     args = parser.parse_args()
     try:
         prepare(args.input, args.outdir, args.annot.resolve(), args.benchmark.resolve(), set(args.label),
-                args.reuse_benchmark, args.reuse_annot)
+                args.reuse_benchmark, args.reuse_annot, model_labels(args.rank_models))
     except (OSError, ValueError, csv.Error) as error:
         parser.error(str(error))

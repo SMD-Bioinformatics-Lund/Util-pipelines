@@ -30,6 +30,12 @@
                 ],
                 "meta": "sex"
             },
+            "technology": {
+                "type": "string",
+                "description": "Sequencing technology for default rank model selection.",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+                "meta": "technology"
+            },
             "vcf": {
                 "type": "string",
                 "description": "Path to the VCF; relative paths are resolved beside the CSV.",

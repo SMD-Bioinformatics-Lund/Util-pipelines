@@ -1,5 +1,6 @@
 import csv
 import gzip
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 CLINICAL = ROOT / "examples/sv-clinical-evaluate.slurm.sh"
 GIAB = ROOT / "examples/sv-giab-rank.slurm.sh"
+COMPARISON_MODELS = ROOT / "pipelines/sv-annotate/assets/rank-models.comparison.json"
 HEADER = ("##fileformat=VCFv4.2\n##contig=<ID=chr1,length=10000>\n##contig=<ID=chr2,length=10000>\n"
           "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tHG002\n")
 DEL = "chr1\t100\t.\tA\t<DEL>\t.\tPASS\tSVTYPE=DEL;END=160;SVLEN=-60\tGT\t0/1\n"
@@ -158,6 +160,57 @@ class RankWorkflowTest(unittest.TestCase):
         self.assertIn("lund,stockholm", stages[0][1])
         self.assertNotIn("--resources", stages[1][1])
         self.assertTrue((self.root / "fresh/report/k100/giab_category_effects.tsv").is_file())
+
+    def test_comparison_manifest_with_two_public_technology_rows(self):
+        sheet = self.root / "calls.csv"
+        with sheet.open("a") as stream:
+            stream.write("GIAB-NA24385-251219,public-sr,sr.vcf,1,shortread,\n")
+        (self.root / "sr.vcf").write_text(HEADER.replace("HG002", "GIAB-NA24385-251219") + DEL)
+        out = self.root / "comparison"
+        subprocess.run(
+            [sys.executable, ROOT / "bin/sv-giab-rank-inputs.py", "--input", sheet, "--outdir", out,
+             "--annot", self.root / "annot", "--benchmark", self.root / "bench",
+             "--rank-models", COMPARISON_MODELS], check=True,
+        )
+        with (out / "ranks.csv").open() as stream:
+            rows = list(csv.DictReader(stream))
+        labels = {row["label"] for row in json.loads(COMPARISON_MODELS.read_text())}
+        self.assertEqual({(row["technology"], row["model"]) for row in rows},
+                         {(tech, model) for tech in ("hifi", "shortread") for model in labels})
+
+
+@unittest.skipUnless(importlib.util.find_spec("genmod"), "model preparation requires GENMOD")
+class EffectiveRankModelTest(unittest.TestCase):
+    def test_frequency_swap_and_shared_frequency_rules(self):
+        assets = ROOT / "pipelines/sv-annotate/assets"
+        script = ROOT / "modules/local/rank_model/bin/prepare_model.py"
+        fields = ["POP_GNOMAD_LR_AOU_FREQ", "POP_GNOMAD_LR_HPRC_HGSVC_FREQ", "clinical_genomics_loqusFrq"]
+        with tempfile.TemporaryDirectory() as temporary:
+            work = Path(temporary)
+            manifests = {}
+            for label, model, disabled in (
+                ("lund-hifi", "sv_rank_model_v5.3.ini", ["variant_type"]),
+                ("stockholm-hifi", "grch38_rank_model_svs_-v1.1-.ini", []),
+            ):
+                (work / "source.ini").write_bytes((assets / model).read_bytes())
+                settings = {
+                    "model": {"label": label, "source": model, "disable_categories": disabled,
+                              "frequency_panel": "hifi"},
+                    "resources": {"population_frequency_info": fields, "vep_pli": True,
+                                  "genmod_reduced_penetrance": True},
+                }
+                (work / "settings.json").write_text(json.dumps(settings))
+                subprocess.run([sys.executable, script], cwd=work, check=True)
+                manifests[label] = json.loads((work / "model.json").read_text())
+            lund, stockholm = manifests.values()
+            self.assertEqual(lund["disabled_categories"], ["variant_type"])
+            self.assertFalse(any(rule["category"] == "variant_type" for rule in lund["rules"]))
+            for manifest in (lund, stockholm):
+                frequency = [rule["info_key"] for rule in manifest["rules"]
+                             if rule["category"] == "allele_frequency"]
+                self.assertEqual(frequency, fields)
+            self.assertTrue(stockholm["needs_inheritance"])
+            self.assertFalse(lund["needs_inheritance"])
 
 
 if __name__ == "__main__":

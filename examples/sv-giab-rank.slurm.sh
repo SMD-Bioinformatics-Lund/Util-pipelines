@@ -11,7 +11,7 @@ set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:-$PWD}"
 if (( $# < 2 )); then
     echo "Usage: $0 MERGED.csv OUTDIR [--label LABEL] [--fasta FASTA] [--resources JSON]" >&2
-    echo "       [--truth_vcf VCF] [--truth_bed BED] [--reuse-annot OUTDIR] [--reuse-benchmark OUTDIR]" >&2
+    echo "       [--rank-models JSON] [--truth_vcf VCF] [--truth_bed BED] [--reuse-annot OUTDIR] [--reuse-benchmark OUTDIR]" >&2
     exit 2
 fi
 repo_dir=$(realpath "${UTIL_PIPELINES_DIR:-$PWD/util_pipelines}")
@@ -27,12 +27,14 @@ selection=()
 shared=()
 annotation=()
 benchmark=()
+rank_models=lund,stockholm
 while (( $# )); do
     if (( $# < 2 )); then echo "Missing value for $1" >&2; exit 2; fi
     case "$1" in
         --label) selection+=(--label "$2") ;;
         --fasta|-c) shared+=("$1" "$(realpath "$2")") ;;
         --resources) annotation+=("$1" "$(realpath "$2")") ;;
+        --rank-models) rank_models=$(realpath "$2"); selection+=(--rank-models "$rank_models") ;;
         --truth_vcf|--truth_bed|--regions) benchmark+=("$1" "$(realpath "$2")") ;;
         --reuse-annot) annot_dir=$(realpath "$2"); run_annot=0; selection+=(--reuse-annot) ;;
         --reuse-benchmark) bench_dir=$(realpath "$2"); run_bench=0; selection+=(--reuse-benchmark) ;;
@@ -56,7 +58,7 @@ if (( run_annot )); then
         cd "$outdir/launch/annotation"
         nextflow run "$repo_dir/pipelines/sv-annotate" -profile slurm,singularity \
             -work-dir "$work_dir/annotation" -resume --input "$outdir/queries.csv" --outdir "$annot_dir" \
-            --rank_models lund,stockholm "${shared[@]}" "${annotation[@]}"
+            --rank_models "$rank_models" "${shared[@]}" "${annotation[@]}"
     )
 fi
 if (( run_bench )); then

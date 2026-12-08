@@ -40,6 +40,43 @@
             "out_of_bounds": "exclude"
         },
         {
+            "id": "GNOMAD_LR_AOU",
+            "vcf": "/fs2/resources/gnomad/gnomad.lr.0.1.aou.sv.vcf.gz",
+            "assembly": "GRCh38",
+            "version": "gnomAD LR v0.1 AoU",
+            "frequency_field": "AF",
+            "frequency_kind": "allele_frequency",
+            "count_field": "AC",
+            "count_kind": "allele_count",
+            "normalize_contigs": true,
+            "matching": {"bnd_distance": 1000, "ins_distance": 100, "ins_svlen_ratio": 0.5}
+        },
+        {
+            "id": "GNOMAD_LR_HPRC_HGSVC",
+            "vcf": "/fs2/resources/gnomad/gnomad.lr.0.1.hgsvc_hprc.sv.vcf.gz",
+            "assembly": "GRCh38",
+            "version": "gnomAD LR v0.1 HGSVC/HPRC",
+            "frequency_field": "AF",
+            "frequency_kind": "allele_frequency",
+            "count_field": "AC",
+            "count_kind": "allele_count",
+            "normalize_contigs": true,
+            "matching": {"bnd_distance": 1000, "ins_distance": 100, "ins_svlen_ratio": 0.5}
+        },
+        {
+            "id": "GOS",
+            "vcf": "/fs2/alkc/resources/nallo/annotation_dbs/genome_of_sweden/gos_release_0.2_20251106/gos_288_samples_sv_frequencies_hg38_20251106.svdb.vcf.gz",
+            "assembly": "GRCh38",
+            "version": "Genome of Sweden SV 0.2, 288 samples, 2025-11-06",
+            "frequency_field": "AF_POP",
+            "frequency_kind": "allele_frequency",
+            "frequency_info": "gos_svAF",
+            "count_field": "AC",
+            "count_kind": "allele_count",
+            "normalize_contigs": true,
+            "matching": {"bnd_distance": 1000, "ins_distance": 100, "ins_svlen_ratio": 0.5}
+        },
+        {
             "id": "LOQUSDB_LR",
             "vcf": "/fs2/alkc/resources/nallo/annotation_dbs/loqusdb/loqusdb_38_lrwgs_pacbio.sv.20261123.vcf.gz",
             "assembly": "GRCh38",

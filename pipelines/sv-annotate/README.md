@@ -1,16 +1,19 @@
 # SV annotation and ranking
 
-Annotate GRCh38 SVs with Ensembl VEP and AnnotSV. GENMOD 3.9 can score the annotated calls with Lund, Stockholm or a custom model.
+Annotate GRCh38 SVs with Ensembl VEP, AnnotSV and the configured population sources. GENMOD 3.9 defaults to a technology-specific Lund model and supports explicit Stockholm and custom models.
 
 ## Input
 
-Use the [example CSV](assets/samplesheet.csv) or the published `samplesheet.csv` from [SV calling](../sv-call/). Provide one coordinate-sorted, biallelic, single-sample VCF per row. `sample` must match its VCF header and `vcf` can be a plain or BGZF-compressed VCF. An optional unique `label` defaults to `sample`. Set `sex` to `1` or `M` for XY, `2` or `F` for XX, or `0` for unknown.
+Use the [example CSV](assets/samplesheet.csv) or the published `samplesheet.csv` from [SV calling](../sv-call/). Provide one coordinate-sorted, biallelic, single-sample VCF per row. `sample` must match its VCF header and `vcf` can be a plain or BGZF-compressed VCF. Use distinct labels when the same sample appears in two callsets. Set `sex` to `1` or `M` for XY, `2` or `F` for XX, or `0` for unknown.
+
+For default ranking, set `technology` to `hifi` or `shortread` on each row. The calling aliases `lr`, `lrhmw` and `sr` also work. A mixed sheet selects the model per row. An explicit `--rank_models` applies the selected models to every row and works with older sheets that lack technology.
 
 Annotation and benchmarking use the same [VCF ID check](../sv-benchmark/#input). Use the same frozen input VCF for both workflows to join GIAB decisions to scores.
 
 ```csv
-sample,vcf,sex
-HG002,calls/HG002.vcf.gz,1
+sample,label,vcf,sex,technology
+HG002,HG002-HiFi,calls/HG002.hifi.vcf.gz,1,hifi
+HG002,HG002-SR,calls/HG002.sr.vcf.gz,1,shortread
 ```
 
 Both `sv-call` and `sv-annotate` use the GRCh38 FASTA in the [shared reference config](../../conf/references.config). The FASTA must be uncompressed with an adjacent `.fai`. When calling uses a reference override, pass the same FASTA to annotation with `--fasta`.
@@ -23,11 +26,11 @@ The [default resource JSON](assets/resources.hopper-nallo.json) uses the OLWGS H
 | --- | --- |
 | Core annotation | Hopper's merged VEP 114 cache, LoFtool plugins, chromosome synonyms, indexed gnomAD v4.1 SV VCF and AnnotSV annotations. The corresponding tools are VEP 114.2 and AnnotSV 3.4.4. |
 | Additional Lund evidence | Hopper's morbid-gene list, dbVar BEDs and headers, and short-read WGS LoqusDB export. |
-| Stockholm-style allele frequencies | Lund Nallo's CoLoRSdb v1.2.0 and long-read gnomAD VCF. The Nallo config identifies the gnomAD test export by path. The population manifest records its checksum. |
-| Stockholm-style gene and inheritance evidence | Lund Nallo's pLI values and reduced-penetrance gene list. VEP 114.2 uses the bundled `pLI.pm` when the configured plugin directory lacks a readable copy. |
-| Stockholm-style local recurrence | The PacBio long-read WGS LoqusDB SV snapshot dated 2026-11-23 supplies case frequency through `Frq`. |
+| HiFi frequency evidence | gnomAD LR v0.1 AoU and HGSVC/HPRC, and PacBio LoqusDB 2026-11-23. The two gnomAD sources provide `AF` and `AC`. LoqusDB provides case frequency `Frq` and observations `Obs`. |
+| Additional population evidence | CoLoRSdb v1.2.0, the Nallo gnomAD LR site export used by the Stockholm preset, and Genome of Sweden SV 0.2 (288 samples, `AF_POP` and `AC`). |
+| Gene and inheritance evidence | Lund Nallo's pLI values and reduced-penetrance gene list. VEP 114.2 uses the bundled `pLI.pm` when the configured plugin directory lacks a readable copy. |
 
-Use independent, dated LoqusDB exports for evaluation if the default exports include cases under study. Set `artefact_vcf` for Lund and the `LOQUSDB_LR` population source for Stockholm. The default paths come from OLWGS `configs/nextflow.hopper.config` at revision `36123d6`, the [pinned Lund Nallo configuration](https://github.com/SMD-Bioinformatics-Lund/config-files/tree/cc2c92e4938b2f85ee20a9d4b53a73689a976c43/nextflow/nallo), and the November 2026 LoqusDB snapshot.
+Every scored sample gets the configured evidence. Use independent, dated LoqusDB exports for evaluation if the default exports include cases under study. Set `artefact_vcf` for the short-read export and `LOQUSDB_LR` for the HiFi export. The latter is also used by the Stockholm preset. The default paths come from OLWGS `configs/nextflow.hopper.config` at revision `36123d6`, the [pinned Lund Nallo configuration](https://github.com/SMD-Bioinformatics-Lund/config-files/tree/cc2c92e4938b2f85ee20a9d4b53a73689a976c43/nextflow/nallo), and the November 2026 LoqusDB snapshot.
 
 ### Custom resources
 
@@ -89,7 +92,7 @@ Population preparation defaults to `"out_of_bounds": "error"`. The Hopper `GNOMA
 
 SVDB 2.12.2 selects a geometric match for supported DEL, INS, DUP, and INV alleles. Sources default to PASS or unfiltered records (`pass_only`) and a 50 bp minimum (`min_sv_size`). The optional `matching` object accepts `overlap` (0.7), `bnd_distance` (2,000 bp), `ins_distance` (50 bp), `ins_svlen_ratio` (0.8), and `ins_seq_similarity` (0). Source IDs start with a letter, allow letters, digits and underscores, and are uppercased in the output.
 
-Each source adds `POP_<ID>_*` INFO fields for match status, frequency, count and source allele. A no-match result has missing frequency. Optionally set `frequency_info` to copy a matched frequency to the INFO name expected by a rank model. Each alias must be unique and available in the output header. Lund uses its existing VEP `gnomad_AF` and `AFRQ` inputs.
+Each source adds `POP_<ID>_*` INFO fields for match status, frequency, count and source allele. A no-match result has missing frequency. Optionally set `frequency_info` to copy a matched frequency to the INFO name expected by a rank model. Each alias must be unique and available in the output header. The VEP `gnomad_AF` and short-read LoqusDB `AFRQ` fields remain available for short-read scoring and comparison.
 
 ## Run
 
@@ -111,6 +114,13 @@ The Slurm profile requests 10 CPUs and 50 GB for VEP, 2 CPUs and 20 GB for Annot
 
 ### Select models and categories
 
+| Default technology | Model | Frequency inputs |
+| --- | --- | --- |
+| `shortread` | `lund-shortread` | VEP gnomAD SV and OLWGS short-read LoqusDB `AFRQ`. |
+| `hifi` | `lund-hifi` | gnomAD LR AoU, gnomAD LR HGSVC/HPRC and the PacBio LoqusDB case frequency. |
+
+Both technology defaults disable the Lund `variant_type` category containing the INV and BND penalties. The annotation pipeline writes breakends separately before scoring. The HiFi model takes the lowest frequency score across its three selected sources. It uses the Lund allele-frequency bins for each gnomAD LR source (−12 from 2%) and the Lund 3.5% common-frequency cutoff for LR LoqusDB. Missing values use the Lund +6 default.
+
 Use `--rank_models lund,stockholm` to score both presets in one run. Nextflow stages both INIs from the checkout and verifies their pinned SHA-256 checksums before applying category selections. The default Lund INI is named v5.3 with internal version 5.1. The bundled Stockholm INI is the Clinical Genomics Nallo SV v1.1 model at revision `1b19127`. Its GitHub URL in `model.json` records its origin. Use `--rank_models custom.ini` for a local custom model. [Lund INI](assets/sv_rank_model_v5.3.ini) · [Bundled Stockholm INI](assets/grch38_rank_model_svs_-v1.1-.ini) · [Upstream Stockholm INI](https://github.com/Clinical-Genomics/reference-files/blob/1b19127064b554727754e18976fbfaf0051d04f7/nallo/rank_model/grch38_rank_model_svs_-v1.1-.ini)
 
 To combine custom models and presets or disable categories, pass a JSON file as `--rank_models models.json`. Use a unique `label` for each output and either `preset` or `ini`. Relative INI paths resolve beside the JSON. Category names are case-sensitive and come from the selected INI's `[Categories]` section.
@@ -125,6 +135,30 @@ To combine custom models and presets or disable categories, pass a JSON file as 
 ```
 
 Each configuration scores the same eligible alleles. Disabling a category removes its rules from that run's effective INI. GENMOD validates the remaining INFO and CSQ fields, so a custom INI can use VCF fields supplied by the input or the annotation stages.
+
+### Compare models on the same calls
+
+The [comparison configuration](assets/rank-models.comparison.json) scores each callset with six models from one annotation pass.
+
+| Question | Compare |
+| --- | --- |
+| What changes when selecting different frequency databases? | `lund-hifi` vs `lund-stockholm-sources` on the same HiFi input. Both use the same Lund bins and other scoring rules. The latter uses CoLoRSdb, the Stockholm gnomAD LR site export and the same PacBio LoqusDB. |
+| What changes beyond frequency? | `lund-hifi` vs `stockholm-hifi-sources` on the same input. Both use the same three frequency rules. Native `stockholm` shows the combined comparison. |
+| How do the Lund queues differ by technology? | Compare HiFi and short-read inputs under `lund-shortread` for a common policy. Then compare their respective `lund-hifi` and `lund-shortread` results. The historical `lund` preset supplies an additional baseline. |
+
+In a model JSON entry, `frequency_panel` replaces its `allele_frequency` rules with harmonized Lund bins. Select `hifi`, `stockholm` (Stockholm sources with Lund bins), or `hifi-aou` (AoU and PacBio LoqusDB). An explicit `stockholm` preset without a panel uses the pinned native Stockholm rules. The selected panel is recorded in `model.json`.
+
+### Rescore saved annotations
+
+Keep the launch directory, work directory and original input sheet when changing models in an annotation run. Use `-resume` and a new output directory to reuse VEP, AnnotSV and population matches. When a population snapshot or match configuration changes, `-resume` can reuse the unchanged annotation stages and source matches.
+
+For score-only exploration, use `samples/<label>/annotated.vcf.gz`. It contains the same evidence sent to GENMOD and retains values from the individual population sources. Use an effective `rank_model.ini` or an edited copy with GENMOD 3.9.
+
+```bash
+gzip -dc samples/HG002-HiFi/annotated.vcf.gz > annotated.vcf
+genmod score --family_id HG002 --score_config rank_model.ini \
+    --rank_results --outfile rescored.vcf annotated.vcf
+```
 
 ### Stockholm resources
 
@@ -146,6 +180,7 @@ Ranks are computed for PASS and unfiltered SVs with VEP consequences. The ranked
 
 | Path under `--outdir` | Contents |
 | --- | --- |
+| `samples/<label>/annotated.vcf.gz` | Indexed, model-free GENMOD input with all configured evidence. |
 | `samples/<label>/ranked.vcf.gz` | Coordinate-sorted annotated VCF and adjacent Tabix index. |
 | `samples/<label>/ranked.tsv` | Variants in decreasing score order, with the original component vector and one column per named category. |
 | `samples/<label>/rank_coverage.tsv`, `ranking.json` | INFO and CSQ coverage, disabled categories, and checksums linking scores to the effective model and frozen query. |
@@ -154,7 +189,7 @@ Ranks are computed for PASS and unfiltered SVs with VEP consequences. The ranked
 | `samples/<label>/breakends.vcf.gz` | Breakend records in a separate indexed VCF. |
 | `samples/<label>/unannotated.vcf.gz` | Indexed VCF of eligible non-breakends without VEP consequences. |
 | `samples/<label>/population.tsv` | One row per ranked variant and population source when configured. |
-| `population_sources/<ID>.json` | Release, checksum, match settings, and preparation counts for each configured source. |
+| `population_sources/<ID>.json` | Path, release, checksum, field definitions, match settings and preparation counts for each configured population source. |
 | `rank_models/<model>/rank_model.ini`, `model.json` | Effective configuration, source and effective model checksums, and enabled and disabled categories. |
 | `samplesheet.csv` | Published ranked VCF paths for downstream analysis. |
 

@@ -1,0 +1,8 @@
+[
+    {"label": "lund", "preset": "lund"},
+    {"label": "lund-shortread", "preset": "lund-shortread"},
+    {"label": "lund-hifi", "preset": "lund-hifi"},
+    {"label": "lund-stockholm-sources", "preset": "lund-hifi", "frequency_panel": "stockholm"},
+    {"label": "stockholm-hifi-sources", "preset": "stockholm", "frequency_panel": "hifi"},
+    {"label": "stockholm", "preset": "stockholm"}
+]

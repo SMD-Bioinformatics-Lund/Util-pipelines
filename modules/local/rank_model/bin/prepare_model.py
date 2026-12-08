@@ -11,10 +11,48 @@ from genmod.score_variants import ConfigParser
 
 
 STOCKHOLM_FREQUENCIES = {"gnomad_af", "colorsdb_af", "clinical_genomics_loqusFrq"}
+LOQUSDB_LR = "clinical_genomics_loqusFrq"
+HIFI_GNOMAD = ("POP_GNOMAD_LR_AOU_FREQ", "POP_GNOMAD_LR_HPRC_HGSVC_FREQ")
+FREQUENCY_PANELS = {
+    "hifi": (*HIFI_GNOMAD, LOQUSDB_LR),
+    "hifi-aou": (HIFI_GNOMAD[0], LOQUSDB_LR),
+    "stockholm": ("gnomad_af", "colorsdb_af", LOQUSDB_LR),
+}
+ALLELE_FREQUENCY_BINS = (
+    ("common", -12, "0.02", "1.1"),
+    ("intermediate", 1, "0.005", "0.02"),
+    ("rare", 2, "0.0005", "0.005"),
+    ("very_rare", 4, "0", "0.0005"),
+)
+CASE_FREQUENCY_BINS = (
+    ("common", -12, "0.035", "1.1"),
+    ("below_common", 6, "0", "0.035"),
+)
 
 
 def checksum(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def apply_frequency_panel(config, panel):
+    if panel not in FREQUENCY_PANELS:
+        raise ValueError(f"Unknown frequency_panel {panel!r}. Select {', '.join(FREQUENCY_PANELS)}")
+    categories = config.get("Categories", {})
+    if "allele_frequency" not in categories:
+        raise ValueError("A frequency panel requires an allele_frequency category in the base model")
+    categories["allele_frequency"]["category_aggregation"] = "min"
+    for name in config.sections[:]:
+        if config[name].get("category") == "allele_frequency":
+            del config[name]
+    for field in FREQUENCY_PANELS[panel]:
+        bins = CASE_FREQUENCY_BINS if field == LOQUSDB_LR else ALLELE_FREQUENCY_BINS
+        config[f"frequency_{field}"] = {
+            "category": "allele_frequency", "field": "INFO", "info_key": field,
+            "data_type": "float", "record_rule": "max", "separators": [","],
+            "not_reported": {"score": "6"},
+            **{name: {"score": str(score), "lower": low, "upper": high}
+               for name, score, low, high in bins},
+        }
 
 
 def prepare(settings, resources):
@@ -25,18 +63,21 @@ def prepare(settings, resources):
         raise ValueError(f"{settings['label']} model checksum disagrees with the pinned preset")
 
     disabled = settings["disable_categories"]
+    panel = settings.get("frequency_panel")
     config = ConfigObj(str(source), encoding="utf-8", interpolation=False, file_error=True)
     categories = config.get("Categories", {})
     unknown = set(disabled) - set(categories)
     if unknown:
         raise ValueError(f"Unknown categories for {settings['label']}: {', '.join(sorted(unknown))}. "
                          f"Available categories: {', '.join(categories)}")
-    if disabled:
-        for category in disabled:
-            del categories[category]
-        for name in list(config.sections):
-            if name not in ("Version", "Categories") and config[name].get("category") in disabled:
-                del config[name]
+    if panel:
+        apply_frequency_panel(config, panel)
+    for category in disabled:
+        del categories[category]
+    for name in config.sections[:]:
+        if config[name].get("category") in disabled:
+            del config[name]
+    if panel or disabled:
         with destination.open("wb") as stream:
             config.write(stream)
     else:
@@ -61,9 +102,12 @@ def prepare(settings, resources):
     pli = "most_severe_pli" in info or "pLI_gene_value" in csq
     inheritance = bool(info & {"GeneticModels", "ModelScore"})
 
-    missing = (info & STOCKHOLM_FREQUENCIES) - set(resources["population_frequency_info"])
+    population_fields = STOCKHOLM_FREQUENCIES | {
+        key for key in info if key.startswith("POP_") and key.endswith("_FREQ")
+    }
+    missing = (info & population_fields) - set(resources["population_frequency_info"])
     if missing:
-        raise ValueError(f"{settings['label']} needs population_sources with frequency_info for "
+        raise ValueError(f"{settings['label']} needs configured population frequency fields "
                          f"{', '.join(sorted(missing))}")
     if pli and not resources["vep_pli"]:
         raise ValueError(f"{settings['label']} needs a vep_pli values table and a compatible pLI.pm plugin")
@@ -74,6 +118,7 @@ def prepare(settings, resources):
         "label": settings["label"], "source": settings["source"], "preset": settings.get("preset"),
         "name": model.name, "version": model["Version"]["version"],
         "source_sha256": source_sha, "effective_sha256": checksum(destination),
+        "frequency_panel": panel,
         "disabled_categories": disabled, "categories": list(model.categories),
         "rules": rules, "needs_pli": pli, "needs_inheritance": inheritance,
     }

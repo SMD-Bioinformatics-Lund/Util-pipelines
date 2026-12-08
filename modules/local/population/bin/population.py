@@ -37,7 +37,7 @@ def source_config(path):
     source = json.loads(path.read_text())
     allowed = {"id", "assembly", "version", "frequency_field", "count_field", "frequency_kind",
                "count_kind", "pass_only", "min_sv_size", "contigs", "matching", "frequency_info",
-               "normalize_contigs", "contig_length_kind", "out_of_bounds"}
+               "normalize_contigs", "contig_length_kind", "out_of_bounds", "source_path"}
     unknown = source.keys() - allowed
     if unknown:
         raise ValueError(f"Unknown population source keys: {', '.join(sorted(unknown))}")
