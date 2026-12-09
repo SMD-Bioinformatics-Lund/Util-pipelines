@@ -119,7 +119,14 @@ class RankWorkflowTest(unittest.TestCase):
         # A previous run without caller metadata published to samples/ under its settings folder.
         bench = self.root / "old/settings/baseline/samples/public30x/benchmark"
         write_decisions(bench)
-        self.launch(GIAB, "calls.csv", "public", "--reuse-annot", "annot", "--reuse-benchmark", "old")
+        completed = self.launch(GIAB, "calls.csv", "public", "--reuse-annot", "annot", "--reuse-benchmark", "old")
+        self.assertIn("Report script SHA-256 ", completed.stdout)
+        self.assertIn("Reusing annotation and ranking from", completed.stdout)
+        self.assertIn("Reusing GIAB benchmark results from", completed.stdout)
+        self.assertIn("Writing category effects for the top 100 review slots.", completed.stdout)
+        self.assertIn(f"Completed. Report files are in {self.root / 'public/report'}", completed.stdout)
+        self.assertIn("Selected 1 public HG002 callset(s) with 2 callset/model pairs.", completed.stderr)
+        self.assertIn("Wrote 3 GIAB rank tables", completed.stderr)
         with (self.root / "public/queries.csv").open() as stream:
             qs = list(csv.DictReader(stream))
         self.assertEqual([(r["sample"], r["sex"], r["vcf"]) for r in qs],
@@ -129,6 +136,8 @@ class RankWorkflowTest(unittest.TestCase):
         (self.root / "query.vcf").write_text(HEADER.replace("HG002", "SYNTH_ONLY") + DEL)
         invalid = self.launch(GIAB, "calls.csv", "invalid", "--reuse-annot", "annot", "--reuse-benchmark", "old", check=False)
         self.assertIn("does not match the single HG002 sample", invalid.stderr)
+        self.assertEqual(invalid.returncode, 2)
+        self.assertIn("Failed during HG002 input preparation (exit 2).", invalid.stderr)
         self.assertFalse((self.root / "invalid/queries.csv").exists())
 
     def test_missing_host_python_uses_cached_image_for_all_helpers(self):

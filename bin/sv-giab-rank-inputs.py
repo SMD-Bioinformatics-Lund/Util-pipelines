@@ -93,6 +93,8 @@ def prepare(sheet, outdir, annot, bench, labels, reuse_benchmark, reuse_annot, m
                 writer.writerows(rows)
         for path in scratch.iterdir():
             path.replace(outdir / path.name)
+    print(f"Selected {len(queries)} public HG002 callset(s) with {len(ranks)} callset/model pairs.",
+          file=sys.stderr, flush=True)
 
 
 if __name__ == "__main__":

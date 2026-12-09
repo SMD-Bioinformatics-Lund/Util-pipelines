@@ -8,6 +8,22 @@
 #SBATCH --partition=grace-low
 
 set -euo pipefail
+
+log() {
+    printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S %z')" "$*"
+}
+
+report_failure() {
+    local status=$?
+    if (( status != 0 )); then
+        log "Failed during $stage (exit $status)." >&2
+    fi
+}
+
+stage="startup"
+trap report_failure EXIT
+log "HG002 launcher started (job ${SLURM_JOB_ID:-local})."
+
 cd "${SLURM_SUBMIT_DIR:-$PWD}"
 if (( $# < 2 )); then
     echo "Usage: $0 MERGED.csv OUTDIR [--label LABEL] [--fasta FASTA] [--resources JSON]" >&2
@@ -15,6 +31,7 @@ if (( $# < 2 )); then
     exit 2
 fi
 repo_dir=$(realpath "${UTIL_PIPELINES_DIR:-$PWD/util_pipelines}")
+report_script="$repo_dir/bin/sv-giab-rank-report.py"
 sheet=$(realpath "$1")
 outdir=$(realpath -m "$2")
 work_dir=$(realpath -m "${NXF_WORK:-$PWD/work/sv-giab-rank}")
@@ -43,12 +60,20 @@ while (( $# )); do
     shift 2
 done
 
+log "Report script $report_script"
+if checksum=$(sha256sum "$report_script" 2>/dev/null); then
+    log "Report script SHA-256 ${checksum%% *}"
+fi
+
 if (( run_annot || run_bench )); then
+    stage="workflow environment setup"
+    log "Loading the Nextflow and Singularity environment."
     module load Java/17.0.6
     module load singularity/3.8.0
     module load nextflow/25.10.0
 fi
 
+stage="Python runtime setup"
 python=("${UTIL_PIPELINES_PYTHON:-python3}")
 if ! "${python[@]}" -c 'import sys; sys.exit(sys.version_info < (3, 10))' >/dev/null 2>&1; then
     if [[ -n "${UTIL_PIPELINES_PYTHON:-}" ]]; then
@@ -71,13 +96,20 @@ if ! "${python[@]}" -c 'import sys; sys.exit(sys.version_info < (3, 10))' >/dev/
     done
     if [[ -f "$rank_models" ]]; then binds+=(--bind "$(dirname "$rank_models")"); fi
     python=(singularity exec ${binds[@]+"${binds[@]}"} "$image" python)
+    log "Using Python from Singularity image $image"
+else
+    log "Using host Python."
 fi
 
+stage="HG002 input preparation"
+log "Selecting public HG002 callsets and checking their inputs."
 # Bash before 4.4 treats an empty array as unset under set -u.
 "${python[@]}" "$repo_dir/bin/sv-giab-rank-inputs.py" --input "$sheet" --outdir "$outdir" \
     --annot "$annot_dir" --benchmark "$bench_dir" ${selection[@]+"${selection[@]}"}
 
 if (( run_annot )); then
+    stage="annotation and ranking"
+    log "Running annotation and ranking in $annot_dir"
     mkdir -p "$outdir/launch/annotation"
     (
         cd "$outdir/launch/annotation"
@@ -85,8 +117,12 @@ if (( run_annot )); then
             -work-dir "$work_dir/annotation" -resume --input "$outdir/queries.csv" --outdir "$annot_dir" \
             --rank_models "$rank_models" ${shared[@]+"${shared[@]}"} ${annotation[@]+"${annotation[@]}"}
     )
+else
+    log "Reusing annotation and ranking from $annot_dir"
 fi
 if (( run_bench )); then
+    stage="GIAB benchmarking"
+    log "Running GIAB benchmarking in $bench_dir"
     mkdir -p "$outdir/launch/benchmark"
     (
         cd "$outdir/launch/benchmark"
@@ -94,10 +130,17 @@ if (( run_bench )); then
             -work-dir "$work_dir/benchmark" -resume --input "$outdir/queries.csv" --outdir "$bench_dir" \
             ${shared[@]+"${shared[@]}"} ${benchmark[@]+"${benchmark[@]}"}
     )
+else
+    log "Reusing GIAB benchmark results from $bench_dir"
 fi
-"${python[@]}" "$repo_dir/bin/sv-giab-rank-report.py" \
+stage="GIAB rank report"
+log "Joining benchmark decisions to rank scores."
+"${python[@]}" "$report_script" \
     --input "$outdir/ranks.csv" --outdir "$outdir/report" --top-k 50
 for k in 10 50 100; do
+    stage="category effects at top $k"
+    log "Writing category effects for the top $k review slots."
     "${python[@]}" "$repo_dir/bin/sv-rank-attribution.py" --giab-alleles "$outdir/report/giab_rank_alleles.tsv" \
         --outdir "$outdir/report/k$k" --top-k "$k"
 done
+log "Completed. Report files are in $outdir/report"

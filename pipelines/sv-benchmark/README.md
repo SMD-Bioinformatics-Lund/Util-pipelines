@@ -92,6 +92,8 @@ Pass `--rank-models util_pipelines/pipelines/sv-annotate/assets/rank-models.comp
 
 The launcher uses host Python 3.10 or later for input selection and reporting. If it is unavailable in the batch environment, it uses the pipeline's Python 3.12 Singularity image, preferring the Nextflow image cache. Set `UTIL_PIPELINES_PYTHON` to select a specific Python executable.
 
+The Slurm log shows the job ID, report script path and checksum, stages run or reused, and the final report directory. A failed stage is logged with its exit code. This also applies when both workflows are reused.
+
 To skip a completed stage, pass `--reuse-annot /path/to/paired-annotation`, `--reuse-benchmark /path/to/benchmark-output`, or both. Supply the output root. For historical decisions without a query digest, establish the exact frozen input independently. The report reconciles query IDs, alleles and Truvari counts. If the original input or merge settings changed, benchmark the selected VCF afresh. Results are in `report/giab_rank_{alleles,summary,comparisons}.tsv` at K=50 and `report/k{10,50,100}/giab_category_effects.tsv`. The latter counts TP, FP and unassessed calls after omitting each category and reranking the full callset. [HG002 launcher](../../examples/sv-giab-rank.slurm.sh)
 
 For reuse, also verify the original reference, sex, model/resource snapshots and truth VCF/BED appropriate to that stage. If old decision IDs fail to reconcile, run a fresh benchmark on the frozen merged input.

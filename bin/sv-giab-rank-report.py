@@ -216,7 +216,9 @@ def report(manifest, directory, cutoff):
             comparisons.writerow((*GROUP_FIELDS, "model_a", "model_b", "common_ranked", "top_k",
                                   "shared_definite", "shared_possible"))
 
-            for rows in groups.values():
+            for number, rows in enumerate(groups.values(), 1):
+                print(f"Reading benchmark decisions and rankings for callset {number}/{len(groups)} "
+                      f"({len(rows)} models).", file=sys.stderr, flush=True)
                 first = rows[0]
                 group = [first.get(key, "") for key in GROUP_FIELDS]
                 shared_fields = (*GROUP_FIELDS, "query_vcf", "benchmark")
@@ -242,6 +244,7 @@ def report(manifest, directory, cutoff):
 
         for path in paths:
             path.replace(directory / path.name)
+    print(f"Wrote {len(paths)} GIAB rank tables to {directory}.", file=sys.stderr, flush=True)
 
 
 if __name__ == "__main__":
