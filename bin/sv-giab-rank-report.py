@@ -71,7 +71,8 @@ def read_query(path):
 
 def read_benchmark(directory, calls, sha):
     identity = directory.parent / "query_identity.json"
-    if identity.is_file() and json.loads(identity.read_text())["sha256"] != sha:
+    has_query_checksum = identity.is_file()
+    if has_query_checksum and json.loads(identity.read_text())["sha256"] != sha:
         raise ValueError(f"Benchmark query checksum differs from the frozen VCF for {directory}")
     expected = json.loads((directory / "summary.json").read_text())
     decisions = {}
@@ -87,10 +88,20 @@ def read_benchmark(directory, calls, sha):
                     raise ValueError(f"Unexpected or duplicate query ID in benchmark output for {directory}. "
                                      "Use the same frozen VCF and shared ID check for both workflows.")
                 literal = (call.ref, call.alt) == (ref, alt)
-                resolved = (call.alt == "<DEL>" and call.end == call.pos + len(ref) - 1
+                prepared_end = call.pos + len(ref) - 1
+                size_end = call.pos + call.size if call.size is not None else None
+                # HTSlib can extend a symbolic deletion's span using SVLEN during
+                # benchmark preparation. Require a verified query for that representation.
+                end_matches = (call.end == prepared_end
+                               or (has_query_checksum and size_end == prepared_end
+                                   and (call.end is None or prepared_end > call.end)))
+                resolved = (call.alt == "<DEL>" and len(call.ref) == 1 and len(ref) > 1 and end_matches
                             and alt == ref[0] and call.ref.upper() in ("N", alt))
                 if not (literal or resolved):
-                    raise ValueError(f"Benchmark alleles disagree with the frozen callset for {directory}")
+                    raise ValueError(f"Benchmark alleles disagree with the frozen callset for {directory} "
+                                     f"at {chrom}:{pos} in {name.lower()}.vcf.gz "
+                                     f"(query type {call.kind}, END {call.end}, size {call.size}, "
+                                     f"benchmark REF/ALT lengths {len(ref)}/{len(alt)})")
                 decisions[identifier] = outcome
                 count += 1
         if count != expected[name]:

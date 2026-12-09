@@ -24,6 +24,43 @@ def tsv(path):
 
 
 class GiabRankReportTest(unittest.TestCase):
+    def test_symbolic_deletion_resolved_using_svlen_needs_verified_query(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / "query.vcf").write_text(
+                VCF_HEADER + variant(100, "del", "A", "<DEL>", "SVTYPE=DEL;END=160;SVLEN=-61")
+            )
+            subprocess.run([sys.executable, ID_SCRIPT, "query.vcf"], cwd=root, check=True)
+            bench = root / "benchmark"
+            bench.mkdir()
+            (bench / "summary.json").write_text('{"TP-comp": 1, "FP": 0}')
+            with gzip.open(bench / "fp.vcf.gz", "wt") as stream:
+                stream.write(VCF_HEADER)
+            (root / "ranked.tsv").write_text(
+                "id\tchrom\tpos\trank_score\trank_components\ndel\tchr1\t100\t1\t1\n"
+            )
+            (root / "report.csv").write_text(
+                "callset,model,query_vcf,benchmark,ranked_tsv\n"
+                "fixture,lund,query.vcf,benchmark,ranked.tsv\n"
+            )
+            command = [sys.executable, REPORT_SCRIPT, "--input", "report.csv", "--outdir", "report"]
+            for length in (62, 63):
+                with gzip.open(bench / "tp-comp.vcf.gz", "wt") as stream:
+                    stream.write(VCF_HEADER + variant(100, "del", "A" * length, "A", "SVTYPE=DEL"))
+                result = subprocess.run(command, cwd=root, capture_output=True, text=True)
+                if length == 62:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(tsv(root / "report/giab_rank_alleles.tsv")[0]["giab_outcome"], "TP")
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("chr1:100", result.stderr)
+            with gzip.open(bench / "tp-comp.vcf.gz", "wt") as stream:
+                stream.write(VCF_HEADER + variant(100, "del", "A" * 62, "A", "SVTYPE=DEL"))
+            (root / "query_identity.json").unlink()
+            result = subprocess.run(command, cwd=root, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Benchmark alleles disagree", result.stderr)
+
     def test_allele_ids_survive_symbolic_deletion_resolution_and_position_ties(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
