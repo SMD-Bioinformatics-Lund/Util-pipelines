@@ -3,6 +3,7 @@
 
 import argparse
 from collections import Counter
+import os
 from pathlib import Path
 import subprocess
 
@@ -98,9 +99,17 @@ def model(sample, sex, processes):
     subprocess.run(["genmod", "annotate", "--annotate_regions", "--genome-build", "38", "--temp_dir", ".",
                     "--outfile", "regions.vcf", "annotations.vcf"], check=True)
     representatives = write_model_input()
-    subprocess.run(["genmod", "models", "--family_file", "singleton.ped", "--reduced_penetrance",
-                    "reduced_penetrance.tsv", "--temp_dir", ".", "--processes", str(processes),
-                    "--outfile", "model_output.vcf", "model_input.vcf"], check=True)
+    # Give the multiprocessing socket a short path to the configured scratch directory.
+    # GENMOD and its workers inherit the directory descriptor.
+    scratch_fd = os.open(os.environ.get("TMPDIR") or ".", os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        model_env = dict(os.environ, TMPDIR=f"/proc/self/fd/{scratch_fd}")
+        subprocess.run(["genmod", "models", "--family_file", "singleton.ped", "--reduced_penetrance",
+                        "reduced_penetrance.tsv", "--temp_dir", ".", "--processes", str(processes),
+                        "--outfile", "model_output.vcf", "model_input.vcf"],
+                       check=True, env=model_env, pass_fds=(scratch_fd,))
+    finally:
+        os.close(scratch_fd)
     attach_evidence(representatives)
 
 

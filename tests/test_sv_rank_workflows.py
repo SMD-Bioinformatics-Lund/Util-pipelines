@@ -209,6 +209,45 @@ class RankWorkflowTest(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec("genmod"), "model preparation requires GENMOD")
 class EffectiveRankModelTest(unittest.TestCase):
+    def test_inheritance_model_socket_stays_in_configured_scratch(self):
+        script = ROOT / "modules/local/genmod_models/bin/model_evidence.py"
+        with tempfile.TemporaryDirectory() as temporary:
+            work = Path(temporary) / ("long-work-directory-" * 6)
+            work.mkdir()
+            scratch = Path(temporary) / ("long-configured-scratch-" * 6)
+            scratch.mkdir()
+            (work / "annotations.vcf").write_text(HEADER + INS)
+            genmod = work / "genmod"
+            genmod.write_text(
+                f"#!{sys.executable}\n"
+                "from multiprocessing.connection import arbitrary_address\n"
+                "import os, sys\n"
+                "from pathlib import Path\n"
+                "source = Path(sys.argv[-1]).read_text()\n"
+                "if sys.argv[1] == 'models':\n"
+                "    address = Path(arbitrary_address('AF_UNIX'))\n"
+                "    assert len(os.fsencode(address)) < 108\n"
+                "    assert address.parent.resolve().parent.samefile(os.environ['EXPECTED_TMPDIR'])\n"
+                "    assert sys.argv[sys.argv.index('--temp_dir') + 1] == '.'\n"
+                "    for tag in ('GeneticModels', 'ModelScore'):\n"
+                "        source = source.replace('#CHROM', f'##INFO=<ID={tag},Number=.,Type=String,"
+                "Description=\"Fixture\">\\n#CHROM')\n"
+                "    source = source.replace('\\tGT\\t', ';GeneticModels=AD;ModelScore=3\\tGT\\t')\n"
+                "Path(sys.argv[sys.argv.index('--outfile') + 1]).write_text(source)\n"
+            )
+            genmod.chmod(0o755)
+            for directory in (scratch, None):
+                with self.subTest(tmpdir=directory):
+                    env = dict(os.environ, PATH=str(work) + os.pathsep + os.environ["PATH"],
+                               EXPECTED_TMPDIR=str(directory or work))
+                    if directory is not None:
+                        env["TMPDIR"] = str(directory)
+                    else:
+                        env.pop("TMPDIR", None)
+                    subprocess.run([sys.executable, script, "--sample", "HG002", "--sex", "1",
+                                    "--processes", "4"], cwd=work, env=env, check=True)
+                    self.assertIn("GeneticModels=AD;ModelScore=3\tGT\t0/1", (work / "modeled.vcf").read_text())
+
     def test_frequency_swap_and_shared_frequency_rules(self):
         assets = ROOT / "pipelines/sv-annotate/assets"
         script = ROOT / "modules/local/rank_model/bin/prepare_model.py"
