@@ -39,7 +39,7 @@ class AnnotSVTable:
         self.legacy_coordinates = {}
 
     @classmethod
-    def read(cls, path, fields=("ACMG_class",)):
+    def read(cls, path, fields=("ACMG_class",), *, check_no_catalogues=False):
         table = cls(fields)
         previous = csv.field_size_limit()
         csv.field_size_limit(sys.maxsize)
@@ -55,11 +55,17 @@ class AnnotSVTable:
                 if not required.issubset(reader.fieldnames or ()):
                     raise ValueError("AnnotSV TSV lacks required columns: " +
                                      ", ".join(sorted(required - set(reader.fieldnames or ()))))
+                sources = [name for name in reader.fieldnames if name.endswith("_source")]
                 for row in reader:
                     if None in row:
                         raise ValueError("AnnotSV TSV row has more columns than its header")
                     if row.get("Annotation_mode", "full") != "full":
                         continue
+                    if check_no_catalogues and (
+                        row.get("P_snvindel_nb") not in (*MISSING, "0")
+                        or any(re.search(r"CLN:|dbVar", row[name], re.I) for name in sources)
+                    ):
+                        raise ValueError(f"ClinVar or dbVar evidence remains in {path} at row {reader.line_num}")
                     table._add(row)
         finally:
             csv.field_size_limit(previous)

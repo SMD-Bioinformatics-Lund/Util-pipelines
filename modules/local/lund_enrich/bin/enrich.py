@@ -172,10 +172,16 @@ def add_pli(record, transcripts, index):
 
 
 def enrich(args):
-    annotsv_fields = tuple(ANNOTSV_FIELDS) if args.annotsv_no_clinvar else ("ACMG_class",)
+    paired = args.annotsv_no_clinvar or args.annotsv_no_clinvar_dbvar
+    annotsv_fields = tuple(ANNOTSV_FIELDS) if paired else ("ACMG_class",)
     annotsv = {"": AnnotSVTable.read("annotsv.tsv", annotsv_fields)}
     if args.annotsv_no_clinvar:
         annotsv["_no_clinvar"] = AnnotSVTable.read(args.annotsv_no_clinvar, annotsv_fields)
+    if args.annotsv_no_clinvar_dbvar:
+        filtered = AnnotSVTable.read(args.annotsv_no_clinvar_dbvar, annotsv_fields, check_no_catalogues=True)
+        if filtered.by_id.keys() != annotsv[""].by_id.keys():
+            raise ValueError("AnnotSV without ClinVar and dbVar returned different allele IDs")
+        annotsv["_no_clinvar_dbvar"] = filtered
     morbid = set(args.omim.read_text().splitlines()) if args.omim else set()
     vep_header, consequences = annotations_by_id("vep.vcf", ["CSQ"])
     csq_fields = {}
@@ -184,6 +190,14 @@ def enrich(args):
         csq_fields = {name: index for index, name in enumerate(fields)}
     with pysam.VariantFile("variants.vcf") as source:
         header = source.header.copy()
+        # Refresh the new comparison fields here so the pre-VEP preparation
+        # script and its cached outputs can be reused on existing callsets.
+        stale = [name + "_no_clinvar_dbvar" for name in ANNOTSV_FIELDS
+                 if name + "_no_clinvar_dbvar" in header.info]
+        for key in stale:
+            header.info.remove_header(key)
+        if stale:
+            header = header.copy()  # Rebuild pysam's INFO index before reusing the names.
         add_headers(header, vep_header, ["CSQ"])
         if consequences and not {"SYMBOL", "Consequence", "gnomad_AF"} <= csq_fields.keys():
             raise ValueError("VEP CSQ must include SYMBOL, Consequence and gnomad_AF for the Lund model")
@@ -204,7 +218,9 @@ def enrich(args):
         for suffix in annotsv:
             for name in annotsv_fields:
                 kind, description = ANNOTSV_FIELDS[name]
-                if suffix:
+                if suffix == "_no_clinvar_dbvar":
+                    description += " without direct ClinVar or dbVar evidence"
+                elif suffix:
                     description += " without direct ClinVar evidence"
                 header.info.add(name + suffix, 1, kind, description)
         for name, (kind, description) in LUND_FIELDS.items():
@@ -215,6 +231,9 @@ def enrich(args):
               pysam.VariantFile("unannotated.vcf.gz", "wz", header=header) as unannotated):
             for record in source:
                 csq = consequences.pop(record.id, {}).get("CSQ")
+                for key in stale:
+                    if key in record.info:
+                        del record.info[key]
                 record.translate(header)
                 if not csq:
                     unannotated.write(record)
@@ -240,5 +259,6 @@ if __name__ == "__main__":
     parser.add_argument("--dbvar", type=Path)
     parser.add_argument("--artefact", type=Path)
     parser.add_argument("--annotsv-no-clinvar", type=Path)
+    parser.add_argument("--annotsv-no-clinvar-dbvar", type=Path)
     parser.add_argument("--pli", action="store_true")
     enrich(parser.parse_args())

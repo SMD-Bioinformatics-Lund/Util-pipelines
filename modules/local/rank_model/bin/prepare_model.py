@@ -77,16 +77,23 @@ def prepare(settings, resources):
     for name in config.sections[:]:
         if config[name].get("category") in disabled:
             del config[name]
-    exclude_clinvar = settings.get("annotsv_exclude_clinvar", False)
-    if exclude_clinvar:
+    alternatives = {
+        "annotsv_exclude_clinvar": "ACMG_class_no_clinvar",
+        "annotsv_exclude_clinvar_dbvar": "ACMG_class_no_clinvar_dbvar",
+    }
+    selected = [key for key in alternatives if settings.get(key)]
+    if len(selected) > 1:
+        raise ValueError("Select only one filtered AnnotSV class per model")
+    if selected:
+        option = selected[0]
         rules = [config[name] for name in config.sections
                  if config[name].get("category") == "Annot_sv"
                  and config[name].get("field") == "INFO" and config[name].get("info_key") == "ACMG_class"]
         if not rules:
-            raise ValueError("annotsv_exclude_clinvar requires an active Annot_sv rule using INFO/ACMG_class")
+            raise ValueError(f"{option} requires an active Annot_sv rule using INFO/ACMG_class")
         for rule in rules:
-            rule["info_key"] = "ACMG_class_no_clinvar"
-    if panel or disabled or exclude_clinvar:
+            rule["info_key"] = alternatives[option]
+    if panel or disabled or selected:
         with destination.open("wb") as stream:
             config.write(stream)
     else:
@@ -131,8 +138,8 @@ def prepare(settings, resources):
         "disabled_categories": disabled, "categories": list(model.categories),
         "rules": rules, "needs_pli": pli, "needs_inheritance": inheritance,
     }
-    if exclude_clinvar:
-        manifest["annotsv_exclude_clinvar"] = True
+    if selected:
+        manifest[option] = True
     Path("model.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 

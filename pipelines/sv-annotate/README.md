@@ -161,7 +161,32 @@ To **score** a model with the second class, set `annotsv_exclude_clinvar` to `tr
 [
     {"label": "lund-hifi", "preset": "lund-hifi"},
     {"label": "no-dbvar", "preset": "lund-hifi", "disable_categories": ["Clinical_significance"]},
-    {"label": "no-dbvar-or-clinvar", "preset": "lund-hifi", "disable_categories": ["Clinical_significance"], "annotsv_exclude_clinvar": true}
+    {"label": "no-clinvar-no-separate-dbvar", "preset": "lund-hifi", "disable_categories": ["Clinical_significance"], "annotsv_exclude_clinvar": true}
+]
+```
+
+### Compare AnnotSV with and without ClinVar and dbVar
+
+Use `--annotsv_compare_clinvar_dbvar` to keep standard AnnotSV and add a native pass excluding both sources. Like the rest of `sv-annotate`, this processes **every row** in the input CSV. Use a public-only sheet for the HG002 and ClinVar comparison. The Slurm wrapper uses `-resume`. Keep the previous launch directory and `NXF_WORK` to reuse cached VEP and standard AnnotSV tasks.
+
+```bash
+sbatch util_pipelines/examples/sv-annotate.slurm.sh \
+    public.csv results/annotsv-no-clinvar-dbvar \
+    --rank_models lund-hifi,stockholm --annotsv_compare_clinvar_dbvar
+```
+
+The extra pass removes GRCh38 ClinVar and dbVar source rows from the pathogenic and benign tracks, including ClinVar SNV/indel evidence. Other sources at the same coordinates remain. Each filtered pass uses one private database copy shared across the samples. Supply both comparison flags for three reports per sample.
+
+- `samples/<label>/annotsv.no_clinvar_dbvar.tsv` contains the filtered AnnotSV report.
+- `pipeline_info/annotsv.no_clinvar_dbvar.json` counts retained and removed BED rows by track and source.
+- Annotated and ranked VCFs add `ACMG_class_no_clinvar_dbvar`, `AnnotSV_ranking_score_no_clinvar_dbvar` and `AnnotSV_ranking_criteria_no_clinvar_dbvar` alongside the standard fields.
+
+**Preset scores stay unchanged.** To score the filtered class and also omit Lund's separate dbVar points, use this `--rank_models` JSON. The model option activates the extra pass automatically. Each model can select one filtered class.
+
+```json
+[
+    {"label": "lund-hifi", "preset": "lund-hifi"},
+    {"label": "lund-hifi-no-clinvar-dbvar", "preset": "lund-hifi", "annotsv_exclude_clinvar_dbvar": true, "disable_categories": ["Clinical_significance"]}
 ]
 ```
 

@@ -5,14 +5,16 @@ process PREPARE_ANNOTSV_NO_CLINVAR {
     input:
     path 'annotations'
     path 'exclude_clinvar.py'
+    val exclude_dbvar
 
     output:
     path 'filtered', emit: db
-    path 'annotsv.no_clinvar.json', emit: manifest
+    path 'annotsv.no_clinvar*.json', arity: '1', emit: manifest
 
     script:
+    def extra = exclude_dbvar ? '--exclude-dbvar' : ''
     """
-    python -B exclude_clinvar.py
+    python -B exclude_clinvar.py ${extra}
     """
 }
 

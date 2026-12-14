@@ -70,6 +70,42 @@ class AnnotSVComparisonTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Ambiguous ClinVar source", result.stderr)
 
+    def test_dbvar_filter_preserves_other_sources_and_prevents_reimport(self):
+        loss = self.database()
+        gain = self.work / "annotations/Annotations_Human/SVincludedInFt/BenignSV/GRCh38/benign_Gain_SV_GRCh38.sorted.bed"
+        loss.write_text(loss.read_text() + "1\t10\t90\t\t\tdbVar:nssv1;nssv2\t1:10-90\n"
+                        "1\t10\t90\t\t\tmorbid:GENE\t1:10-90\n")
+        gain.write_text(gain.read_text() + "1\t10\t90\tdbVar\t1:10-90\t0.01\n"
+                        "1\t10\t90\tnsv517662\t1:10-90\t0.02\n")
+        (loss.parent / "GRCh38.nr_deletions.pathogenic.tsv.gz").touch()
+        (gain.parent / "GRCh38.nr_duplications.common.bed.gz").touch()
+        self.invoke(FILTER)
+        filtered = self.work / "filtered"
+        self.assertIn("dbVar:nssv1;nssv2", next(filtered.rglob(loss.name)).read_text())
+        self.assertEqual(len(list(filtered.rglob("GRCh38.nr_*"))), 2)
+        filtered.rename(self.work / "clinvar-only")
+
+        self.invoke(FILTER, "--exclude-dbvar")
+        self.assertFalse(list(filtered.rglob("*.gz")))
+        self.assertIn("dbVar:nssv1;nssv2", loss.read_text())
+        self.assertIn("dbVar", gain.read_text())
+        self.assertEqual(next(filtered.rglob(loss.name)).read_text().splitlines(), [
+            "1\t10\t90\ttrait\t\tHI3:GENE\t1:10-90", "1\t10\t90\t\t\tmorbid:GENE\t1:10-90"])
+        self.assertEqual(next(filtered.rglob(gain.name)).read_text().splitlines(), [
+            "1\t10\t90\tTS40:GENE\t1:10-90\tTS", "1\t10\t90\tnsv517662\t1:10-90\t0.02"])
+        counts = json.loads((self.work / "annotsv.no_clinvar_dbvar.json").read_text())
+        self.assertEqual(sum(r["removed_clinvar"] for r in counts.values()), 3)
+        self.assertEqual(sum(r["removed_dbvar"] for r in counts.values()), 2)
+        self.assertEqual(sum(r["removed"] for r in counts.values()), 5)
+        self.assertEqual(next(filtered.rglob("pathogenic_SNVindel*bed")).read_text(), "")
+
+    def test_ambiguous_dbvar_source_fails(self):
+        loss = self.database()
+        loss.write_text("1\t10\t90\ttrait\t\tdbVar:nssv1;HI3:GENE\t1:10-90\n")
+        result = self.invoke(FILTER, "--exclude-dbvar", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Ambiguous dbVar source", result.stderr)
+
     @unittest.skipIf(pysam is None, "VCF round trip requires pysam")
     def test_empty_callset_keeps_paired_headers(self):
         header = ("##fileformat=VCFv4.2\n##contig=<ID=1,length=5000>\n"
@@ -121,6 +157,39 @@ class AnnotSVComparisonTest(unittest.TestCase):
             self.assertEqual(first.info["AnnotSV_ranking_score_no_clinvar"], 0)
             self.assertEqual(unquote(first.info["AnnotSV_ranking_criteria"]), criteria)
             self.assertEqual(second.info["ACMG_class_no_clinvar"], 5)
+
+        both = self.work / "both.tsv"
+        both.write_text(columns + a + "1\t100\t300\tDEL\tb\tN\t<DEL>\t3\t0\t1A (+0.00)\n")
+        self.invoke(ENRICH, *args, "--annotsv-no-clinvar", alternate, "--annotsv-no-clinvar-dbvar", both)
+        with pysam.VariantFile(self.work / "annotations.vcf") as vcf:
+            first, second = list(vcf)
+            self.assertEqual([first.info["ACMG_class" + suffix] for suffix in
+                              ("", "_no_clinvar", "_no_clinvar_dbvar")], [5, 3, 5])
+            self.assertEqual(second.info["ACMG_class_no_clinvar_dbvar"], 3)
+            self.assertEqual(second.info["AnnotSV_ranking_score_no_clinvar_dbvar"], 0)
+            self.assertEqual(unquote(second.info["AnnotSV_ranking_criteria_no_clinvar_dbvar"]), "1A (+0.00)")
+        # A previous export may already carry the alternate fields.
+        old_info = '##INFO=<ID=ACMG_class_no_clinvar_dbvar,Number=1,Type=Integer,Description="Old class">\n'
+        (self.work / "variants.vcf").write_text(header + old_info + body.replace("\tGT\t", ";ACMG_class_no_clinvar_dbvar=1\tGT\t"))
+        self.invoke(ENRICH, *args, "--annotsv-no-clinvar-dbvar", both)
+        with pysam.VariantFile(self.work / "annotations.vcf") as vcf:
+            self.assertNotIn("ACMG_class_no_clinvar", vcf.header.info)
+            self.assertEqual([row.info["ACMG_class_no_clinvar_dbvar"] for row in vcf], [5, 3])
+        self.invoke(ENRICH, *args)
+        with pysam.VariantFile(self.work / "annotations.vcf") as vcf:
+            self.assertNotIn("ACMG_class_no_clinvar_dbvar", vcf.header.info)
+            self.assertEqual([row.info["ACMG_class"] for row in vcf], [5, 5])
+        (self.work / "variants.vcf").write_text(header + body)
+        for field, value in (("P_loss_source", "dbVar:nssv123"), ("po_B_loss_someG_source", "1:20-35 dbVar"),
+                             ("B_loss_source", "CLN:123"), ("P_snvindel_nb", "1")):
+            both.write_text(columns.rstrip() + "\t" + field + "\n"
+                            + a.rstrip() + "\t" + value + "\n" + b.rstrip() + "\t\n")
+            failure = self.invoke(ENRICH, *args, "--annotsv-no-clinvar-dbvar", both, check=False)
+            self.assertIn("ClinVar or dbVar evidence remains", failure.stderr)
+        both.write_text(columns + a)
+        failure = self.invoke(ENRICH, *args, "--annotsv-no-clinvar-dbvar", both, check=False)
+        self.assertIn("different allele IDs", failure.stderr)
+
         alternate.write_text(columns + b)
         failed = self.invoke(ENRICH, *args, "--annotsv-no-clinvar", alternate, check=False)
         self.assertIn("Only one AnnotSV report classified allele", failed.stderr)
@@ -143,3 +212,23 @@ class AnnotSVComparisonTest(unittest.TestCase):
             self.assertIn("ACMG_class_no_clinvar", keys)
             self.assertNotIn("ACMG_class", keys)
             self.assertEqual("dbVar_status" in keys, "Clinical_significance" not in disabled)
+
+    @unittest.skipUnless(importlib.util.find_spec("genmod"), "model preparation requires GENMOD")
+    def test_combined_class_and_separate_dbvar_rule(self):
+        shutil.copyfile(ROOT / "pipelines/sv-annotate/assets/sv_rank_model_v5.3.ini", self.work / "source.ini")
+        settings = {"label": "combined", "source": "source.ini", "annotsv_exclude_clinvar_dbvar": True}
+        for disabled in ([], ["Clinical_significance"]):
+            settings["disable_categories"] = disabled
+            (self.work / "settings.json").write_text(json.dumps({
+                "model": settings, "resources": {"population_frequency_info": []},
+            }))
+            self.invoke(MODEL)
+            model = json.loads((self.work / "model.json").read_text())
+            keys = {rule["info_key"] for rule in model["rules"]}
+            self.assertTrue(model["annotsv_exclude_clinvar_dbvar"])
+            self.assertNotIn("ACMG_class", keys)
+            self.assertIn("ACMG_class_no_clinvar_dbvar", keys)
+            self.assertEqual("dbVar_status" in keys, not disabled)
+        settings["annotsv_exclude_clinvar"] = True
+        (self.work / "settings.json").write_text(json.dumps({"model": settings, "resources": {}}))
+        self.assertIn("only one filtered AnnotSV class", self.invoke(MODEL, check=False).stderr)

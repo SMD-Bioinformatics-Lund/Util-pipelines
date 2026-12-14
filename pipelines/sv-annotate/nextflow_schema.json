@@ -36,6 +36,11 @@
             "default": false,
             "description": "Include paired AnnotSV scores, criteria and ACMG classes with and without direct ClinVar evidence in each VCF. Preset scoring stays unchanged."
         },
+        "annotsv_compare_clinvar_dbvar": {
+            "type": "boolean",
+            "default": false,
+            "description": "Include a second AnnotSV pass without direct ClinVar or dbVar records. Save its TSV, ACMG class, score and criteria. Preset scoring stays unchanged."
+        },
         "rank_models": {
             "type": "string",
             "description": "Comma-separated lund, lund-shortread, lund-hifi or stockholm presets, a GENMOD INI path or a JSON file of scoring configurations. Selects the Lund model by sample technology when omitted."

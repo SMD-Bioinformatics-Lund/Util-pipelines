@@ -6,7 +6,13 @@ include { saveRunSettings } from '../../subworkflows/local/run_settings'
 include { QUERY_IDS } from '../../modules/local/query_ids/main'
 include { ANNOTATION_PREPARE } from '../../modules/local/annotation_prepare/main'
 include { VEP_SV } from '../../modules/local/vep/main'
-include { ANNOTSV; ANNOTSV as ANNOTSV_NO_CLINVAR; PREPARE_ANNOTSV_NO_CLINVAR } from '../../modules/local/annotsv/main'
+include {
+    ANNOTSV
+    ANNOTSV as ANNOTSV_NO_CLINVAR
+    ANNOTSV as ANNOTSV_NO_CLINVAR_DBVAR
+    PREPARE_ANNOTSV_NO_CLINVAR
+    PREPARE_ANNOTSV_NO_CLINVAR as PREPARE_ANNOTSV_NO_CLINVAR_DBVAR
+} from '../../modules/local/annotsv/main'
 include { SVDB_QUERY } from '../../modules/local/svdb_query/main'
 include { LUND_ENRICH } from '../../modules/local/lund_enrich/main'
 include { RANK_MODEL } from '../../modules/local/rank_model/main'
@@ -42,6 +48,7 @@ workflow {
         rows.collect { meta, vcf -> "lund-${meta.technology}".toString() }.unique() : []
     def models = rankModels(params.rank_models, defaultPresets)
     def compareClinvar = params.annotsv_compare_clinvar || models.any { model, ini -> model.annotsv_exclude_clinvar }
+    def compareBoth = params.annotsv_compare_clinvar_dbvar || models.any { model, ini -> model.annotsv_exclude_clinvar_dbvar }
     def vep_resources = [resources.vep_cache, resources.vep_plugins, resources.vep_synonyms,
                          resources.gnomad_sv, resources.gnomad_index]
     def site_pli = resources.vep_plugins.resolve('pLI.pm').toFile()
@@ -81,16 +88,26 @@ workflow {
         annotated = annotated.map { meta, vcf, vep, annotsv -> tuple(meta, vcf, vep, annotsv, []) }
     }
     filtered_reports = channel.empty()
+    no_clinvar_dbvar_reports = channel.empty()
     filter_manifest = channel.empty()
+    filter_script = channel.value(scripts.resolve('annotsv/bin/exclude_clinvar.py'))
     if (compareClinvar) {
-        PREPARE_ANNOTSV_NO_CLINVAR(channel.value(resources.annotsv_db),
-                                  channel.value(scripts.resolve('annotsv/bin/exclude_clinvar.py')))
+        PREPARE_ANNOTSV_NO_CLINVAR(channel.value(resources.annotsv_db), filter_script, false)
         ANNOTSV_NO_CLINVAR(variants, PREPARE_ANNOTSV_NO_CLINVAR.out.db, channel.value(resources.tools.annotsv))
         filtered_reports = ANNOTSV_NO_CLINVAR.out.tsv
         filter_manifest = PREPARE_ANNOTSV_NO_CLINVAR.out.manifest
         annotated = annotated.join(filtered_reports, failOnMismatch: true)
     } else {
         annotated = annotated.map { meta, vcf, vep, annotsv, artefact -> tuple(meta, vcf, vep, annotsv, artefact, []) }
+    }
+    if (compareBoth) {
+        PREPARE_ANNOTSV_NO_CLINVAR_DBVAR(channel.value(resources.annotsv_db), filter_script, true)
+        ANNOTSV_NO_CLINVAR_DBVAR(variants, PREPARE_ANNOTSV_NO_CLINVAR_DBVAR.out.db, channel.value(resources.tools.annotsv))
+        no_clinvar_dbvar_reports = ANNOTSV_NO_CLINVAR_DBVAR.out.tsv
+        filter_manifest = filter_manifest.mix(PREPARE_ANNOTSV_NO_CLINVAR_DBVAR.out.manifest)
+        annotated = annotated.join(no_clinvar_dbvar_reports, failOnMismatch: true)
+    } else {
+        annotated = annotated.map { row -> tuple(*row, []) }
     }
     LUND_ENRICH(annotated, channel.value(enrichment_scripts),
                 channel.value(resources.omim_morbid ?: []), channel.value(dbvar),
@@ -148,6 +165,7 @@ workflow {
     unannotated = LUND_ENRICH.out.unannotated
     annotsv = ANNOTSV.out.tsv
     annotsv_no_clinvar = filtered_reports
+    annotsv_no_clinvar_dbvar = no_clinvar_dbvar_reports
     annotsv_filter = filter_manifest
     population = population_evidence
     population_sources = population_manifests
@@ -184,6 +202,9 @@ output {
     }
     annotsv_no_clinvar {
         path { meta, tsv -> tsv >> "samples/${meta.id}/annotsv.no_clinvar.tsv" }
+    }
+    annotsv_no_clinvar_dbvar {
+        path { meta, tsv -> tsv >> "samples/${meta.id}/annotsv.no_clinvar_dbvar.tsv" }
     }
     annotsv_filter {
         path 'pipeline_info/'
@@ -233,8 +254,9 @@ def rankModels(value, defaultPresets) {
 
     def labels = [] as Set
     raw.collect { entry ->
-        if (!(entry instanceof Map) || entry.keySet() - ['label', 'preset', 'ini', 'disable_categories', 'frequency_panel', 'annotsv_exclude_clinvar']) {
-            error 'Rank configurations support label, preset or ini, disable_categories, frequency_panel and annotsv_exclude_clinvar'
+        def switches = ['annotsv_exclude_clinvar', 'annotsv_exclude_clinvar_dbvar']
+        if (!(entry instanceof Map) || entry.keySet() - ['label', 'preset', 'ini', 'disable_categories', 'frequency_panel'] - switches) {
+            error 'Rank configurations support label, preset or ini, disable_categories, frequency_panel, annotsv_exclude_clinvar and annotsv_exclude_clinvar_dbvar'
         }
         def label = entry.label
         if (!(label instanceof String) || !(label ==~ /[A-Za-z0-9][A-Za-z0-9_.-]{0,62}/) || !labels.add(label)) {
@@ -257,11 +279,16 @@ def rankModels(value, defaultPresets) {
         }
         def model = [label: label, disable_categories: ((spec.disable_categories ?: []) + disabled).unique(),
                      frequency_panel: entry.frequency_panel ?: spec.frequency_panel]
-        if (entry.containsKey('annotsv_exclude_clinvar') && !(entry.annotsv_exclude_clinvar instanceof Boolean)) {
-            error "annotsv_exclude_clinvar for '${label}' must be true or false"
+        switches.each { key ->
+            if (entry.containsKey(key) && !(entry[key] instanceof Boolean)) {
+                error "${key} for '${label}' must be true or false"
+            }
+            if (entry[key]) {
+                model[key] = true
+            }
         }
-        if (entry.annotsv_exclude_clinvar) {
-            model.annotsv_exclude_clinvar = true
+        if (switches.every { model[it] }) {
+            error "Select only one filtered AnnotSV class per model for '${label}'"
         }
         if (spec) {
             def ini = file("${projectDir}/assets/${spec.asset}", checkIfExists: true)
