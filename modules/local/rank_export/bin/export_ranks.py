@@ -116,6 +116,8 @@ def export(sample):
         "query_sha256": query["sha256"], "model": model["label"],
         "effective_model_sha256": model["effective_sha256"], "scored_records": len(rows),
     }
+    if model.get("annotsv_exclude_clinvar"):
+        provenance["annotsv_exclude_clinvar"] = True
     Path("ranking.json").write_text(json.dumps(provenance, indent=2) + "\n")
 
 

@@ -136,6 +136,35 @@ To combine custom models and presets or disable categories, pass a JSON file as 
 
 Each configuration scores the same eligible alleles. Disabling a category removes its rules from that run's effective INI. GENMOD validates the remaining INFO and CSQ fields, so a custom INI can use VCF fields supplied by the input or the annotation stages.
 
+### Compare AnnotSV with and without ClinVar
+
+Add `--annotsv_compare_clinvar` to an annotation run to keep both results in the same `annotated.vcf.gz` and every `ranked.vcf.gz`. The usual rank model still uses the standard class. The flag defaults to off.
+
+| Per-allele INFO | Standard AnnotSV | Without direct ClinVar evidence |
+| --- | --- | --- |
+| ACMG class | `ACMG_class` | `ACMG_class_no_clinvar` |
+| Subtotal | `AnnotSV_ranking_score` | `AnnotSV_ranking_score_no_clinvar` |
+| Criteria | `AnnotSV_ranking_criteria` | `AnnotSV_ranking_criteria_no_clinvar` |
+
+Use the class fields for the Lund bonus. Each class of 4 or 5 earns 3 points. For example, a change from 5 to 3 removes 3 points, while 5 to 4 leaves the bonus unchanged. Unclassified alleles have missing values. Use `utils::URLdecode()` in R to read the percent-encoded criteria.
+
+```bash
+bcftools query -f '%ID\t%INFO/ACMG_class\t%INFO/ACMG_class_no_clinvar\t%INFO/AnnotSV_ranking_score\t%INFO/AnnotSV_ranking_score_no_clinvar\n' \
+    samples/HG002-HiFi/annotated.vcf.gz
+```
+
+The workflow makes one private copy of the prepared AnnotSV database in the work directory. It filters GRCh38 `CLN:` records from pathogenic SV, benign SV and pathogenic SNV/indel tracks, retaining independent evidence at the same coordinates. A second native AnnotSV run per sample lets other criteria take effect. Both passes use the same tool version and settings. The native reports are `annotsv.tsv` and `annotsv.no_clinvar.tsv`. See `pipeline_info/annotsv.no_clinvar.json` for record counts per track.
+
+To **score** a model with the second class, set `annotsv_exclude_clinvar` to `true` in its `--rank_models` JSON entry. This automatically enables both annotations for all models. It redirects the active `Annot_sv` rule from `ACMG_class` to `ACMG_class_no_clinvar`. The separate Lund dbVar rule remains active unless you disable `Clinical_significance`. Other sources can still contain overlapping evidence.
+
+```json
+[
+    {"label": "lund-hifi", "preset": "lund-hifi"},
+    {"label": "no-dbvar", "preset": "lund-hifi", "disable_categories": ["Clinical_significance"]},
+    {"label": "no-dbvar-or-clinvar", "preset": "lund-hifi", "disable_categories": ["Clinical_significance"], "annotsv_exclude_clinvar": true}
+]
+```
+
 ### Compare models on the same calls
 
 The [comparison configuration](assets/rank-models.comparison.json) scores each callset with six models from one annotation pass.

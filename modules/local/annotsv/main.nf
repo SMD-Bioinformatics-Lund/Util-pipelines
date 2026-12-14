@@ -1,3 +1,21 @@
+process PREPARE_ANNOTSV_NO_CLINVAR {
+    conda 'conda-forge::python=3.12'
+    container 'quay.io/biocontainers/pysam:0.24.1--py312hf5ad864_0'
+
+    input:
+    path 'annotations'
+    path 'exclude_clinvar.py'
+
+    output:
+    path 'filtered', emit: db
+    path 'annotsv.no_clinvar.json', emit: manifest
+
+    script:
+    """
+    python -B exclude_clinvar.py
+    """
+}
+
 process ANNOTSV {
     tag { meta.id }
     label 'process_medium'

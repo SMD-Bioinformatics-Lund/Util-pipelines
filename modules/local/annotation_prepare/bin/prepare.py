@@ -9,6 +9,8 @@ import pysam
 
 RESET_INFO = {
     "CSQ", "ACMG_class", "OMIM_morbid", "HOMHEM", "GQC", "MANTAPENALTY",
+    "ACMG_class_no_clinvar", "AnnotSV_ranking_score", "AnnotSV_ranking_score_no_clinvar",
+    "AnnotSV_ranking_criteria", "AnnotSV_ranking_criteria_no_clinvar",
     "ACOUNT", "AFRQ", "dbvar", "dbVar_status", "CLNSIG", "CLNASS", "CLNACC",
     "RankScore", "RankResult", "RankScorePop", "RankScoreNormalized", "RankScoreMinMax",
     "GeneticModel", "LR_ANNOTATION_STATUS",

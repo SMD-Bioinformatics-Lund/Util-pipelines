@@ -6,7 +6,7 @@ include { saveRunSettings } from '../../subworkflows/local/run_settings'
 include { QUERY_IDS } from '../../modules/local/query_ids/main'
 include { ANNOTATION_PREPARE } from '../../modules/local/annotation_prepare/main'
 include { VEP_SV } from '../../modules/local/vep/main'
-include { ANNOTSV } from '../../modules/local/annotsv/main'
+include { ANNOTSV; ANNOTSV as ANNOTSV_NO_CLINVAR; PREPARE_ANNOTSV_NO_CLINVAR } from '../../modules/local/annotsv/main'
 include { SVDB_QUERY } from '../../modules/local/svdb_query/main'
 include { LUND_ENRICH } from '../../modules/local/lund_enrich/main'
 include { RANK_MODEL } from '../../modules/local/rank_model/main'
@@ -41,6 +41,7 @@ workflow {
     def defaultPresets = params.rank_models == null ?
         rows.collect { meta, vcf -> "lund-${meta.technology}".toString() }.unique() : []
     def models = rankModels(params.rank_models, defaultPresets)
+    def compareClinvar = params.annotsv_compare_clinvar || models.any { model, ini -> model.annotsv_exclude_clinvar }
     def vep_resources = [resources.vep_cache, resources.vep_plugins, resources.vep_synonyms,
                          resources.gnomad_sv, resources.gnomad_index]
     def site_pli = resources.vep_plugins.resolve('pLI.pm').toFile()
@@ -78,6 +79,18 @@ workflow {
         annotated = annotated.join(SVDB_QUERY.out.vcf, failOnMismatch: true)
     } else {
         annotated = annotated.map { meta, vcf, vep, annotsv -> tuple(meta, vcf, vep, annotsv, []) }
+    }
+    filtered_reports = channel.empty()
+    filter_manifest = channel.empty()
+    if (compareClinvar) {
+        PREPARE_ANNOTSV_NO_CLINVAR(channel.value(resources.annotsv_db),
+                                  channel.value(scripts.resolve('annotsv/bin/exclude_clinvar.py')))
+        ANNOTSV_NO_CLINVAR(variants, PREPARE_ANNOTSV_NO_CLINVAR.out.db, channel.value(resources.tools.annotsv))
+        filtered_reports = ANNOTSV_NO_CLINVAR.out.tsv
+        filter_manifest = PREPARE_ANNOTSV_NO_CLINVAR.out.manifest
+        annotated = annotated.join(filtered_reports, failOnMismatch: true)
+    } else {
+        annotated = annotated.map { meta, vcf, vep, annotsv, artefact -> tuple(meta, vcf, vep, annotsv, artefact, []) }
     }
     LUND_ENRICH(annotated, channel.value(enrichment_scripts),
                 channel.value(resources.omim_morbid ?: []), channel.value(dbvar),
@@ -134,6 +147,8 @@ workflow {
     breakends = ANNOTATION_PREPARE.out.breakends
     unannotated = LUND_ENRICH.out.unannotated
     annotsv = ANNOTSV.out.tsv
+    annotsv_no_clinvar = filtered_reports
+    annotsv_filter = filter_manifest
     population = population_evidence
     population_sources = population_manifests
 }
@@ -166,6 +181,12 @@ output {
     }
     annotsv {
         path { meta, tsv -> "samples/${meta.id}/" }
+    }
+    annotsv_no_clinvar {
+        path { meta, tsv -> tsv >> "samples/${meta.id}/annotsv.no_clinvar.tsv" }
+    }
+    annotsv_filter {
+        path 'pipeline_info/'
     }
     population {
         path { meta, tsv -> "samples/${meta.id}/" }
@@ -212,8 +233,8 @@ def rankModels(value, defaultPresets) {
 
     def labels = [] as Set
     raw.collect { entry ->
-        if (!(entry instanceof Map) || entry.keySet() - ['label', 'preset', 'ini', 'disable_categories', 'frequency_panel']) {
-            error 'Rank configurations support label, preset or ini, disable_categories and frequency_panel'
+        if (!(entry instanceof Map) || entry.keySet() - ['label', 'preset', 'ini', 'disable_categories', 'frequency_panel', 'annotsv_exclude_clinvar']) {
+            error 'Rank configurations support label, preset or ini, disable_categories, frequency_panel and annotsv_exclude_clinvar'
         }
         def label = entry.label
         if (!(label instanceof String) || !(label ==~ /[A-Za-z0-9][A-Za-z0-9_.-]{0,62}/) || !labels.add(label)) {
@@ -236,6 +257,12 @@ def rankModels(value, defaultPresets) {
         }
         def model = [label: label, disable_categories: ((spec.disable_categories ?: []) + disabled).unique(),
                      frequency_panel: entry.frequency_panel ?: spec.frequency_panel]
+        if (entry.containsKey('annotsv_exclude_clinvar') && !(entry.annotsv_exclude_clinvar instanceof Boolean)) {
+            error "annotsv_exclude_clinvar for '${label}' must be true or false"
+        }
+        if (entry.annotsv_exclude_clinvar) {
+            model.annotsv_exclude_clinvar = true
+        }
         if (spec) {
             def ini = file("${projectDir}/assets/${spec.asset}", checkIfExists: true)
             def provenance = [source: spec.upstream ?: ini.toString(), sha256: spec.sha256, preset: entry.preset]

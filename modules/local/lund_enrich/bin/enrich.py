@@ -6,6 +6,7 @@ from collections import defaultdict
 import gzip
 import math
 from pathlib import Path
+from urllib.parse import quote
 
 import pysam
 from pysam import bcftools
@@ -14,8 +15,12 @@ from annotsv_join import AnnotSVTable
 
 
 DBVAR_FIELDS = ("dbvar", "dbVar_status", "CLNSIG", "CLNASS", "CLNACC")
-LUND_FIELDS = {
+ANNOTSV_FIELDS = {
     "ACMG_class": ("Integer", "AnnotSV ACMG class"),
+    "AnnotSV_ranking_score": ("Float", "AnnotSV ranking subtotal"),
+    "AnnotSV_ranking_criteria": ("String", "Percent-encoded AnnotSV ranking criteria"),
+}
+LUND_FIELDS = {
     "OMIM_morbid": ("String", "VEP gene overlaps the OMIM morbid gene list"),
     "HOMHEM": ("String", "Homozygous or hemizygous deletion"),
     "GQC": ("Integer", "GATK-only genotype quality"),
@@ -100,6 +105,25 @@ def dbvar_annotations(directory, header):
     return annotations
 
 
+def add_annotsv(record, tables):
+    if record.info.get("SVTYPE") not in ("DEL", "DUP", "TDUP"):
+        return
+    for suffix, table in tables.items():
+        values = table.lookup(record)
+        if suffix and ("ACMG_class" in values) != ("ACMG_class" in record.info):
+            raise ValueError(f"Only one AnnotSV report classified allele {record.id}")
+        if "ACMG_class" in values:
+            record.info["ACMG_class" + suffix] = int(values["ACMG_class"])
+        if "AnnotSV_ranking_score" in values:
+            score = float(values["AnnotSV_ranking_score"])
+            if not math.isfinite(score):
+                raise ValueError(f"Non-finite AnnotSV ranking score for {record.id}")
+            record.info["AnnotSV_ranking_score" + suffix] = score
+        if "AnnotSV_ranking_criteria" in values:
+            # Native criteria contain spaces, commas and semicolons reserved by VCF.
+            record.info["AnnotSV_ranking_criteria" + suffix] = quote(values["AnnotSV_ranking_criteria"], safe="()/")
+
+
 def add_lund_fields(record, sample, sex, csq, csq_fields, morbid, annotsv):
     symbol = csq_fields["SYMBOL"]
     transcripts = [entry.split("|") for entry in csq]
@@ -108,10 +132,7 @@ def add_lund_fields(record, sample, sex, csq, csq_fields, morbid, annotsv):
         record.info["OMIM_morbid"] = "yes"
 
     kind = record.info.get("SVTYPE")
-    if kind in ("DEL", "DUP", "TDUP"):
-        classification = annotsv.lookup(record).get("ACMG_class")
-        if classification is not None:
-            record.info["ACMG_class"] = int(classification)
+    add_annotsv(record, annotsv)
     call = record.samples[sample]
     gt = call.get("GT") or ()
     if kind == "DEL" and gt and all(a is not None for a in gt):
@@ -151,7 +172,10 @@ def add_pli(record, transcripts, index):
 
 
 def enrich(args):
-    annotsv = AnnotSVTable.read("annotsv.tsv")
+    annotsv_fields = tuple(ANNOTSV_FIELDS) if args.annotsv_no_clinvar else ("ACMG_class",)
+    annotsv = {"": AnnotSVTable.read("annotsv.tsv", annotsv_fields)}
+    if args.annotsv_no_clinvar:
+        annotsv["_no_clinvar"] = AnnotSVTable.read(args.annotsv_no_clinvar, annotsv_fields)
     morbid = set(args.omim.read_text().splitlines()) if args.omim else set()
     vep_header, consequences = annotations_by_id("vep.vcf", ["CSQ"])
     csq_fields = {}
@@ -177,6 +201,12 @@ def enrich(args):
             artefact_header, artefacts = annotations_by_id(args.artefact, ["ACOUNT", "AFRQ"])
             add_headers(header, artefact_header, ["ACOUNT", "AFRQ"])
         dbvar = dbvar_annotations(args.dbvar, header) if args.dbvar else {}
+        for suffix in annotsv:
+            for name in annotsv_fields:
+                kind, description = ANNOTSV_FIELDS[name]
+                if suffix:
+                    description += " without direct ClinVar evidence"
+                header.info.add(name + suffix, 1, kind, description)
         for name, (kind, description) in LUND_FIELDS.items():
             if name not in header.info:
                 header.info.add(name, 1, kind, description)
@@ -209,5 +239,6 @@ if __name__ == "__main__":
     parser.add_argument("--omim", type=Path)
     parser.add_argument("--dbvar", type=Path)
     parser.add_argument("--artefact", type=Path)
+    parser.add_argument("--annotsv-no-clinvar", type=Path)
     parser.add_argument("--pli", action="store_true")
     enrich(parser.parse_args())

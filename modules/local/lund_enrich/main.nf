@@ -7,7 +7,7 @@ process LUND_ENRICH {
 
     input:
     tuple val(meta), path('variants.vcf'), path('vep.vcf'), path('annotsv.tsv'),
-          path(artefact, stageAs: 'artefact.vcf')
+          path(artefact, stageAs: 'artefact.vcf'), path(no_clinvar, stageAs: 'annotsv.no_clinvar.tsv')
     tuple path('enrich.py'), path('annotsv_join.py')
     path(omim, stageAs: 'omim.txt')
     tuple path(dbvar_del, stageAs: 'dbvar/del'), path(dbvar_dup, stageAs: 'dbvar/dup'),
@@ -22,6 +22,7 @@ process LUND_ENRICH {
     def extra = [omim ? '--omim omim.txt' : '',
                  dbvar_del ? '--dbvar dbvar' : '',
                  artefact ? '--artefact artefact.vcf' : '',
+                 no_clinvar ? '--annotsv-no-clinvar annotsv.no_clinvar.tsv' : '',
                  pli ? '--pli' : ''].join(' ')
     """
     python -B enrich.py --sample '${meta.sample}' --sex '${meta.sex}' ${extra}

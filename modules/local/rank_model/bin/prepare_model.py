@@ -77,7 +77,16 @@ def prepare(settings, resources):
     for name in config.sections[:]:
         if config[name].get("category") in disabled:
             del config[name]
-    if panel or disabled:
+    exclude_clinvar = settings.get("annotsv_exclude_clinvar", False)
+    if exclude_clinvar:
+        rules = [config[name] for name in config.sections
+                 if config[name].get("category") == "Annot_sv"
+                 and config[name].get("field") == "INFO" and config[name].get("info_key") == "ACMG_class"]
+        if not rules:
+            raise ValueError("annotsv_exclude_clinvar requires an active Annot_sv rule using INFO/ACMG_class")
+        for rule in rules:
+            rule["info_key"] = "ACMG_class_no_clinvar"
+    if panel or disabled or exclude_clinvar:
         with destination.open("wb") as stream:
             config.write(stream)
     else:
@@ -122,6 +131,8 @@ def prepare(settings, resources):
         "disabled_categories": disabled, "categories": list(model.categories),
         "rules": rules, "needs_pli": pli, "needs_inheritance": inheritance,
     }
+    if exclude_clinvar:
+        manifest["annotsv_exclude_clinvar"] = True
     Path("model.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
