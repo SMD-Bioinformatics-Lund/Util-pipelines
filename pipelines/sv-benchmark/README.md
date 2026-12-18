@@ -2,6 +2,8 @@
 
 Compare SV callsets with GIAB truth using Truvari 5.5.0. The output includes precision, recall, F1, and the original Truvari match files.
 
+**Starting from BAMs?** The [depth benchmark](depth/README.md) runs optional downsampling, SV calling, merging and this workflow in one command. It accepts both source BAMs and existing downsampled BAM samplesheets.
+
 ## Input
 
 Combine the individual and merged outputs from [SV calling](../sv-call/) into one CSV. Run this from the project directory containing `util_pipelines/`.

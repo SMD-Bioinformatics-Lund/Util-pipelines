@@ -41,6 +41,11 @@
                 "enum": ["hifi", "shortread", "lr", "lrhmw", "sr"],
                 "meta": "technology"
             },
+            "platform": {
+                "type": "string",
+                "description": "Short-read OLWGS gCNV model platform, illumina or illuminax.",
+                "meta": "platform"
+            },
             "type": {
                 "type": "string",
                 "description": "Library type. When technology is blank, lr and lrhmw select HiFi and sr selects short-read callers.",

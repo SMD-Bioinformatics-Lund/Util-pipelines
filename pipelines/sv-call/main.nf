@@ -1,3 +1,6 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+
 include { paramsHelp; paramsSummaryLog; validateParameters } from 'plugin/nf-schema'
 include { inputPath; readSamplesheet; referenceFiles } from '../../subworkflows/local/inputs'
 include { saveRunSettings } from '../../subworkflows/local/run_settings'
@@ -23,13 +26,17 @@ workflow {
 
     def aliases = [hifi: 'hifi', lr: 'hifi', lrhmw: 'hifi', shortread: 'shortread', sr: 'shortread']
     def rows = readSamplesheet(params.input, file("${projectDir}/assets/schema_input.json"), 'bam', null,
-                              ['technology', 'type']).collect { meta, bam ->
+                              ['technology', 'type', 'platform']).collect { meta, bam ->
         def type = meta.remove('type')
         meta.technology = aliases[meta.technology ?: type?.toLowerCase(Locale.ROOT)] ?: params.technology
         tuple(meta, bam)
     }
     def technologies = rows.collect { meta, bam -> meta.technology }.toSet()
-    def selected = selectedCallers()
+    def sr_models = rows.findAll { meta, bam -> meta.technology == 'shortread' }
+        .collect { meta, bam -> [sex: meta.sex, platform: meta.platform ?: ''] }.unique()
+    def olwgs_options = params.sr_platform || params.olwgs_ref_csv || params.olwgs_dict || params.olwgs_image
+    def use_olwgs = olwgs_options || sr_models.any { it.platform }
+    def selected = selectedCallers(use_olwgs)
     if (params.callers && selected.keySet() != technologies) {
         error "--callers must select callers for the technologies in this CSV (${technologies.join(', ')})"
     }
@@ -39,6 +46,10 @@ workflow {
     def run_sawfish = hifi_callers.contains('sawfish')
     def use_sawfish_cnv = run_sawfish && params.sawfish_cnv
     def run_tiddit = shortread_callers.contains('tiddit')
+    def run_gatk = shortread_callers.contains('gatk')
+    if (olwgs_options && !run_gatk) {
+        error 'OLWGS options require short reads with the gatk caller'
+    }
     def do_merge = params.merge && callers.values().any { it.size() > 1 }
     callers.each { technology, sources -> log.info "Callers (${technology}) ${sources.join(', ')}" }
     log.info "Cross-caller merge ${do_merge ? 'enabled' : 'disabled'}"
@@ -58,9 +69,15 @@ workflow {
         .collectEntries { meta, bam -> [(meta.id): expectedCopyNumber(meta)] }
     def tandem = hifi_callers.contains('sniffles2') && params.tandem_repeats ?
                  inputPath(params.tandem_repeats, launchDir, '--tandem_repeats') : []
-    def gcnv = shortread_callers.contains('gatk') ? gcnvResources() : []
     def modules_dir = file("${projectDir}/../../modules/local")
-    saveRunSettings(workflow, params, ['caller-settings': callerSettings(callers)])
+    def olwgs = run_gatk && use_olwgs ? olwgsResources(sr_models) : null
+    def gcnv = run_gatk ? gcnvResources(olwgs) : []
+    def reports = ['caller-settings': callerSettings(callers)]
+    if (olwgs) {
+        reports['olwgs'] = olwgs
+        log.info "OLWGS WGS ${olwgs.platform}/${olwgs.sex} using ${olwgs.model_shards.size()} model shards"
+    }
+    saveRunSettings(workflow, params, reports)
 
     def bam_by_label = rows.collectEntries { meta, bam -> [(meta.id): bam] }
     reference = channel.value(ref)
@@ -102,10 +119,12 @@ workflow {
                params.tiddit_min_mapq, params.tiddit_min_pairs, params.tiddit_min_split_reads)
         raw_calls = raw_calls.mix(TIDDIT.out.vcf)
     }
-    if (shortread_callers.contains('gatk')) {
-        def scripts = ['run_gcnv_case.py', 'prepare_gcnv_vcf.py'].collect { modules_dir.resolve("gatk_gcnv/bin/${it}") }
+    if (run_gatk) {
+        def gatk_dir = modules_dir.resolve('gatk_gcnv')
+        def scripts = ['run_gcnv_case.py', 'prepare_gcnv_vcf.py', 'olwgs_case.py'].collect { gatk_dir.resolve("bin/${it}") }
+        def image = olwgs ? olwgs.image : new JsonSlurper().parse(gatk_dir.resolve('containers.json').toFile())['4.6.2.0']
         GATK_GCNV(shortread, reference, channel.value(gcnv), channel.value(scripts),
-                  params.gcnv_allosomal_contigs, params.gcnv_min_quality)
+                  params.gcnv_allosomal_contigs, params.gcnv_min_quality, use_olwgs, image)
         raw_calls = raw_calls.mix(GATK_GCNV.out.vcf)
         gatk_segments = GATK_GCNV.out.segments
     }
@@ -174,8 +193,8 @@ output {
 }
 
 def callerSettings(callers) {
-    def shared = ['fasta', 'merge', 'min_sv_size', 'technology', 'tandem_repeats']
-    def prefixes = ['cnv_', 'sawfish_', 'sniffles_', 'manta_', 'tiddit_', 'gcnv_']
+    def shared = ['fasta', 'merge', 'min_sv_size', 'technology', 'tandem_repeats', 'sr_platform']
+    def prefixes = ['cnv_', 'sawfish_', 'sniffles_', 'manta_', 'tiddit_', 'gcnv_', 'olwgs_']
     def options = params.findAll { name, value ->
         value != null && (name in shared || prefixes.any { name.startsWith(it) })
     }
@@ -183,10 +202,10 @@ def callerSettings(callers) {
     new TreeMap(options)
 }
 
-def selectedCallers() {
+def selectedCallers(boolean use_olwgs = false) {
     def supported = [hifi: ['sawfish', 'sniffles2'], shortread: ['manta', 'tiddit', 'gatk']]
     if (!params.callers) {
-        return [hifi: supported.hifi, shortread: supported.shortread - 'gatk']
+        return [hifi: supported.hifi, shortread: use_olwgs ? supported.shortread : supported.shortread - 'gatk']
     }
     def requested = params.callers.split(',', -1)*.trim()
     def names = supported.values().flatten()
@@ -198,7 +217,29 @@ def selectedCallers() {
     }.findAll { technology, sources -> sources }
 }
 
-def gcnvResources() {
+def olwgsResources(rows) {
+    // Use the depth driver's resolver before scheduling any tasks. Pass only platform and sex.
+    def resolver = projectDir.resolve('../../bin/olwgs_gcnv.py').normalize()
+    def command = ['python3', '-B', resolver.toString(), '--rows', JsonOutput.toJson(rows)]
+    for (name in ['sr_platform', 'olwgs_ref_csv', 'olwgs_dict', 'olwgs_image']) {
+        if (params[name]) {
+            command.add('--' + name.replace('_', '-'))
+            command.add(params[name].toString())
+        }
+    }
+    def lookup = new ProcessBuilder(command).directory(launchDir.toFile()).redirectErrorStream(true).start()
+    def output = lookup.inputStream.text
+    if (lookup.waitFor() != 0) {
+        error output.trim()
+    }
+    new JsonSlurper().parseText(output)
+}
+
+def gcnvResources(olwgs) {
+    if (olwgs) {
+        return tuple(file(olwgs.intervals), file(olwgs.sequence_dictionary), file(olwgs.ploidy_model),
+                     olwgs.model_shards.collect { file(it) })
+    }
     def intervals = inputPath(params.gcnv_intervals, launchDir, '--gcnv_intervals')
     def dictionary = inputPath(params.gcnv_sequence_dictionary, launchDir, '--gcnv_sequence_dictionary')
     def ploidy = inputPath(params.gcnv_ploidy_model, launchDir, '--gcnv_ploidy_model', true)

@@ -5,7 +5,7 @@ Call singleton SVs from coordinate-sorted PacBio HiFi and paired-end short-read 
 | Technology | BAM type | Default callers and merge priority | Additional callers |
 | --- | --- | --- | --- |
 | `hifi` (default) | PacBio HiFi | Sawfish 2.3.1, Sniffles2 2.8.0 | |
-| `shortread` | Paired-end short reads | Manta 1.6.0, TIDDIT 3.9.7 | GATK gCNV 4.6.2.0 |
+| `shortread` | Paired-end short reads | Manta 1.6.0, TIDDIT 3.9.7, plus GATK gCNV 4.1.9.0 with an OLWGS platform | GATK gCNV 4.6.2.0 with compatible custom models |
 
 ## Input
 
@@ -22,7 +22,8 @@ HG002,HG002_15x_seed37_sr,sr,reads/sr/HG002_15x_seed37.bam,
 | `sample` | BAM read-group `SM` value. All read groups in the BAM must agree. |
 | `label` | Unique output label, defaulting to `sample`. Include depth, seed, or library type when several BAMs share the same sample name. |
 | `bam` | Path to one BAM, absolute or relative to the CSV. |
-| `sex` | Required for Sawfish CNVs. Use `1` or `M` for XY and `2` or `F` for XX. This column is optional for other runs. |
+| `sex` | Required for Sawfish CNVs and OLWGS model selection. Use `1` or `M` for XY and `2` or `F` for XX. |
+| `platform` | Optional OLWGS platform for short reads. Use `illumina` for NovaSeq 6000 or `illuminax` for NovaSeq X. |
 | `technology` | Optional per-row caller selection. Use `hifi` or `shortread`. Aliases `lr`, `lrhmw`, and `sr` also work. |
 | `type` | Optional fallback when `technology` is blank. `lr` and `lrhmw` select HiFi callers and `sr` selects short-read callers. |
 
@@ -105,7 +106,23 @@ Set `--tiddit_assembly false` to run with TIDDIT's `--skip_assembly` option and 
 
 ### GATK resources
 
-To include GATK gCNV in a short-read run, use `--callers manta,tiddit,gatk`. For a mixed run, use `--callers sawfish,sniffles2,manta,tiddit,gatk`. Supply these paths on the command line or in the shared config.
+#### OLWGS models on Hopper
+
+Supply `--sr_platform illumina` for NovaSeq 6000 or `--sr_platform illuminax` for NovaSeq X. Alternatively, fill in `platform` on each short-read CSV row. This adds GATK to the default short-read callers. An explicit `--callers` list takes precedence. Use one platform and sex per short-read panel and supply `sex` in the CSV. For example, with a NovaSeq X panel run
+
+```bash
+nextflow run pipelines/sv-call -profile slurm,singularity \
+    --input shortread.csv --technology shortread --sr_platform illuminax \
+    --outdir results/sv-call
+```
+
+The [model resolver](../../bin/olwgs_gcnv.py) uses Python 3 on the launch host. It selects the matching WGS table row and its model shards before submitting tasks. The [OLWGS reference table and image](../sv-benchmark/depth/README.md#short-reads-with-olwgs-models) can be overridden with `--olwgs_ref_csv`, `--olwgs_dict` and `--olwgs_image`. The image is a local Singularity file shared with the workers. Each run records the selected resources in `pipeline_info/olwgs-*.json`.
+
+The original segments retain the model chromosome names. The caller VCF uses the BAM reference names for merging. The conversion supports equal-length GRCh38 aliases such as `1` and `chr1` without changing coordinates. Reference masking and alignment differences can still affect counts.
+
+#### Custom models
+
+For GATK 4.6.2.0, omit the OLWGS options and CSV platform. Use `--callers manta,tiddit,gatk` for short reads or `--callers sawfish,sniffles2,manta,tiddit,gatk` for a mixed run. Supply these paths on the command line or in the shared config.
 
 | Parameter | Input |
 | --- | --- |

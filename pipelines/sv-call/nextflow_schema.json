@@ -33,7 +33,7 @@
         },
         "callers": {
             "type": "string",
-            "description": "Caller list in merge priority order. Include at least one caller for each technology in the CSV. HiFi defaults to sawfish,sniffles2. Short-read defaults to manta,tiddit and also supports gatk."
+            "description": "Caller list in merge priority order. HiFi defaults to sawfish,sniffles2. Short reads default to manta,tiddit and include gatk when an OLWGS platform is specified."
         },
         "merge": {
             "type": "boolean",
@@ -151,6 +151,25 @@
             "type": "string",
             "description": "Optional directory with reference.fa.amb, .ann, .bwt, .pac and .sa for the exact reference FASTA used in this run.",
             "format": "directory-path"
+        },
+        "sr_platform": {
+            "type": "string",
+            "description": "OLWGS WGS platform for short reads. Use illumina for NovaSeq 6000 or illuminax for NovaSeq X. Alternatively supply platform in the CSV."
+        },
+        "olwgs_ref_csv": {
+            "type": "string",
+            "description": "Override the Hopper WGS GATK reference table.",
+            "format": "file-path"
+        },
+        "olwgs_dict": {
+            "type": "string",
+            "description": "Override the OLWGS sequence dictionary used by the models.",
+            "format": "file-path"
+        },
+        "olwgs_image": {
+            "type": "string",
+            "description": "Override the Hopper GATK 4.1.9.0 Singularity image.",
+            "format": "file-path"
         },
         "gcnv_intervals": {
             "type": "string",

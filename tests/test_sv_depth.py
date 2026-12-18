@@ -1,0 +1,223 @@
+"""Small local tests. No cluster, containers or real BAMs required."""
+
+import csv
+import gzip
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DEPTH = ROOT / "pipelines/sv-benchmark/depth"
+ENTRY = ROOT / "examples/sv-depth.slurm.sh"
+ARCHIVE = ROOT / "local_notes/2-sv-merge-benchmark-stratified"
+EXPECTED = Path(os.environ.get("SV_DEPTH_EXPECTED", ROOT / "results/hg002-truvari"))
+with patch.object(sys, "path", [str(DEPTH), *sys.path]):
+    import run
+    import metrics
+
+
+def tsv(path):
+    with path.open() as stream:
+        return list(csv.DictReader(stream, delimiter="\t"))
+
+
+class BenchmarkTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.output = self.root / "output"
+
+    def cli(self, *args, success=True):
+        result = subprocess.run([ENTRY, "--outdir", self.output, *args], cwd=self.root,
+                                env=dict(os.environ, SV_BENCHMARK_MODULES="0"), text=True, capture_output=True)
+        self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+        return result.stdout if success else result.stderr
+
+    def test_mix_ready_and_source(self):
+        plan = self.cli("--lr-ready", "reads/{depth}.bam", "--sr-bam", "source.bam",
+                        "--depths", "20,25", "--lr-callers", "sniffles2,sawfish",
+                        "--lr-merge", "both", "--sr-callers", "tiddit", "--dry-run")
+        self.assertNotIn("[lr/downsample]", plan)
+        self.assertNotIn("[sr/merge]", plan)
+        self.assertIn("reads/25.bam", plan)
+        self.assertIn("--method both --priority sniffles2,sawfish", plan)
+        self.assertIn("--depths 20,25 --seeds 37", plan)
+        self.assertEqual(plan.count("[benchmark]"), 1)
+        self.assertFalse(self.output.exists())
+
+    def test_slurm_spool(self):
+        spool = self.root / "slurm_script"
+        shutil.copy(ENTRY, spool)
+        project = self.root / "project"
+        project.mkdir()
+        (project / "util_pipelines").symlink_to(ROOT, target_is_directory=True)
+        for submit, checkout in ((project, ""), (ROOT, ""), (self.root, str(ROOT))):
+            env = dict(os.environ, SLURM_JOB_ID="42", SLURM_SUBMIT_DIR=str(submit),
+                       SV_BENCHMARK_MODULES="0", UTIL_PIPELINES_DIR=checkout)
+            plan = subprocess.run([spool, "--lr-ready", "reads.bam", "--depths", "20",
+                                   "--outdir", self.output, "--dry-run"], cwd=self.root, env=env,
+                                  text=True, capture_output=True, check=True).stdout
+            self.assertIn(str(ROOT / "pipelines/sv-call"), plan)
+            self.assertIn(str(submit / "reads.bam"), plan)
+        self.assertFalse(self.output.exists())
+
+    def test_bad_settings_fail_before_running(self):
+        for options in (["--lr-ready", "one.bam"], ["--lr-bam", "x.bam", "--lr-callers", "manta"],
+                        ["--lr-bam", "x.bam", "--truth-vcf", "truth.vcf.gz"],
+                        ["--sr-ready", "20=a.bam", "--sr-ready", "25=b.bam", "--length-bins", "50,300,100"],
+                        ["--sr-bam", "x.bam", "--sr-merge", "none", "--merged-only"]):
+            with self.subTest(options=options):
+                self.cli("--depths", "20,25", "--dry-run", *options, success=False)
+        self.assertFalse(self.output.exists())
+
+    def test_csv_handoffs(self):
+        # Join on the label, even if Nextflow publishes in a different order.
+        bams = self.root / "samplesheet.csv"
+        run.write_csv(bams, [dict(label=label, sample="HG002", bam=f"{label}/reads.bam", sex=1)
+                             for label in "ab"])
+        run.write_csv(self.root / "coverage.csv", [
+            dict(label="b", requested="25", mode="depth", seed=37, achieved_depth="25.1"),
+            dict(label="a", requested="20", mode="depth", seed=37, achieved_depth="19.9")])
+        plan = self.cli("--input", bams, "--types", "lr", "--dry-run")
+        self.assertIn("[lr] a at 20×", plan)
+        self.assertIn("[lr] b at 25×", plan)
+        self.assertNotIn("[lr/downsample]", plan)
+        ready = run.ready_sheet(bams, ["20", "25"], "lr", 37, "M", self.root / "coverage.csv")
+        meta = {r["label"]: r for r in ready}
+        panel = dict(technology="hifi", callers=["sawfish", "sniffles2"])
+        sheet = self.root / "merged.csv"
+        rows = [dict(sample="HG002", label=label, vcf=f"{label}/merged.vcf.gz") for label in "ab"]
+        for row in rows:
+            path = self.root / row["vcf"]
+            path.parent.mkdir()
+            path.touch()
+        run.write_csv(sheet, rows)
+        calls = list(run.callsets(sheet, ["svdb"], meta, panel))
+        self.assertEqual(calls[0]["achieved_depth_x"], "19.9")
+        self.assertEqual(calls[0]["caller"], "svdb")
+        self.assertEqual(calls[0]["sources"], "sawfish,sniffles2")
+        run.write_csv(sheet, rows[:1])
+        with self.assertRaisesRegex(ValueError, "Missing"):
+            list(run.callsets(sheet, ["svdb"], meta, panel))
+
+    def test_existing_sv_call_example(self):
+        sheet = ROOT / "pipelines/sv-call/assets/samplesheet.csv"
+        plan = self.cli("--samplesheet", sheet, "--sr-platform", "illumina", "--dry-run")
+        self.assertIn("--callers sawfish,sniffles2", plan)
+        self.assertIn("--sr_platform illumina", plan)
+        self.assertIn("--callers manta,tiddit,gatk", plan)
+        self.assertIn("--priority manta,tiddit,gatk", plan)
+        self.assertNotIn("/downsample", plan)
+        self.assertFalse(self.output.exists())
+
+    def test_historical_csv_filters_and_labels(self):
+        folder = self.root / "input"
+        folder.mkdir()
+        sheet = folder / "panel.csv"
+        sheet.write_text("\ufeffsample,label,type,bam,sex\n"
+                         'HG002,HG002_20x_seed37_lr,lr,"reads/lr,20.bam",1\n'
+                         "HG002,HG002_25x_seed37_lr,lr,reads/lr25.bam,1\n"
+                         "HG002,HG002_20x_seed38_lr,lr,reads/other.bam,1\n"
+                         "HG002-HMW,HG002_20x_seed37_lrhmw,lrhmw,reads/hmw.bam,1\n"
+                         "HG002,HG002_20x_seed37_sr,sr,reads/sr.bam,\n")
+        plan = self.cli("--samplesheet", sheet, "--types", "lr", "--seed", "37",
+                        "--depths", "20", "--merged-only", "--dry-run")
+        self.assertIn(str(folder / "reads/lr,20.bam"), plan)
+        self.assertNotIn("25x_seed", plan)
+        self.assertNotIn("seed38", plan)
+        self.assertNotIn("lrhmw", plan)
+        self.assertNotIn("[sr/calls]", plan)
+        self.assertFalse(self.output.exists())
+        ready = run.ready_sheet(sheet, ["20"], "lr,lrhmw", 37, "M", None)
+        self.assertEqual([(r["sample"], r["type"], r["sex"], r["seed"]) for r in ready],
+                         [("HG002", "lr", "1", 37), ("HG002-HMW", "lrhmw", "1", 37)])
+
+    def test_legacy_and_native_labels_without_type(self):
+        sheet = self.root / "panel.csv"
+        sheet.write_text("sample,label,bam,sex\n"
+                         "HG002,HG002_25x_seed37_lr,lr.bam,1\n"
+                         "HG002,sr_depth-20p5_seed-40,sr.bam,\n")
+        plan = self.cli("--samplesheet", sheet, "--sr-callers", "manta,tiddit", "--dry-run")
+        self.assertIn("[lr] HG002_25x_seed37_lr at 25×", plan)
+        self.assertIn("[sr] sr_depth-20p5_seed-40 at 20.5×", plan)
+        self.assertNotIn("gatk", plan)
+
+    def test_invalid_sheets_and_conflicts(self):
+        sheet = self.root / "panel.csv"
+        for content in ("sample,label,vcf\nHG002,lr,only.vcf\n",
+                        "sample,label,bam\nHG002,untyped_20x,a.bam\n",
+                        "sample,label,bam\nHG002,lr,a.bam\n",
+                        "sample,label,bam\nHG002,lr_20x,a.bam\nHG002,lr_20x,b.bam\n",
+                        "sample,label,bam,depth_x\nHG002,lr_20x,a.bam,25\n"):
+            sheet.write_text(content)
+            self.cli("--samplesheet", sheet, "--dry-run", success=False)
+        sheet.write_text("sample,label,bam\nHG002,lr_20x,a.bam\n")
+        for options in (["--lr-bam", "source.bam"], ["--depths", "20,30"], ["--types", "sr"]):
+            self.cli("--samplesheet", sheet, "--dry-run", *options, success=False)
+        self.assertFalse(self.output.exists())
+
+    def test_bed_length_and_empty_groups(self):
+        folder = self.root / "benchmark/callsets/sawfish/lr/benchmark"
+        folder.mkdir(parents=True)
+        run.write_csv(self.root / "callsets.csv", [dict(label="lr", technology="hifi", caller="sawfish",
+                      sources="sawfish", depth_x=20, achieved_depth_x="", seed="")])
+        # Different anchors and lengths on the two sides of the match.
+        records = {"TP-base": (101, 299), "TP-comp": (102, 300), "FP": (50, -51), "FN": (200, 50000)}
+        for outcome, (pos, size) in records.items():
+            ref, alt = "A" * (1 + max(-size, 0)), "A" * (1 + max(size, 0))
+            with gzip.open(folder / (outcome.lower() + ".vcf.gz"), "wt") as stream:
+                stream.write("##contig=<ID=chr1,length=100000>\n")
+                stream.write(f"chr1\t{pos}\t.\t{ref}\t{alt}\t.\tPASS\t.\n")
+        summary = folder / "summary.json"
+        summary.write_text(json.dumps(dict.fromkeys(records, 1)))
+        bed = self.root / "exons.bed.gz"
+        with gzip.open(bed, "wt") as stream:
+            stream.write("chr1\t100\t101\nchr1\t100\t101\n")
+        self.cli("--report-only", self.root, "--gene-bed", f"exons={bed}", "--length-bins", "50,300")
+        total, deletion, insertion = tsv(self.output / "metrics.tsv")
+        self.assertEqual(total["f1"], "0.5")
+        self.assertEqual((deletion["precision"], deletion["recall"], deletion["f1"]), ("0.0", "", ""))
+        self.assertEqual(insertion["recall"], "0.5")
+        sizes = tsv(self.output / "length_groups.tsv")
+        self.assertEqual((sizes[0]["TP-base"], sizes[0]["TP-comp"]), ("1", "0"))
+        self.assertEqual((sizes[3]["TP-comp"], sizes[3]["FN"]), ("1", "1"))
+        regions = tsv(self.output / "regions.tsv")
+        self.assertEqual(len(regions), 18)
+        self.assertEqual([regions[0][key] for key in metrics.OUTCOMES], ["1", "0", "1", "0"])
+        summary.write_text(json.dumps(dict.fromkeys(records, 0)))
+        with self.assertRaisesRegex(ValueError, "disagree"):
+            metrics.decisions(folder, (), {})
+
+    @unittest.skipUnless((ARCHIVE / "callsets/svdb/HG002_20x_seed37_lr/benchmark/summary.json").is_file()
+                         and (EXPECTED / "length_groups.tsv").is_file(),
+                         "Local public HG002 archive unavailable")
+    def test_archived_hifi_svdb(self):
+        (self.root / "benchmark").symlink_to(ARCHIVE, target_is_directory=True)
+        run.write_csv(self.root / "callsets.csv", [
+            dict(label=f"HG002_{d}x_seed37_lr", technology="hifi", caller="svdb",
+                 sources="sawfish,sniffles2", depth_x=d, achieved_depth_x="", seed=37)
+            for d in (20, 25, 30)])
+        self.cli("--report-only", self.root, "--by-length")
+        for name in ("metrics.tsv", "length_groups.tsv"):
+            def key(row):
+                return tuple(row[k] for k in ("depth_x", "svtype", "min_bp", "max_bp"))
+            expected = {key(r): r for r in tsv(EXPECTED / name)
+                        if r["library"] == "HiFi" and r["method"] == "SVDB"
+                        and r["depth_x"] in ("20", "25", "30")}
+            actual = {key(r): r for r in tsv(self.output / name)}
+            self.assertEqual(actual.keys(), expected.keys())
+            for k, row in actual.items():
+                for field in (*metrics.OUTCOMES, "query", "truth", "precision", "recall", "f1"):
+                    self.assertAlmostEqual(float(row[field]), float(expected[k][field]), places=12)
+
+
+if __name__ == "__main__":
+    unittest.main()

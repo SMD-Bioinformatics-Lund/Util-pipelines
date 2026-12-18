@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="856" viewBox="0 0 1280 856"
+     role="img" aria-labelledby="title description">
+  <title id="title">SV benchmarking across coverage levels</title>
+  <desc id="description">Optional downsampling, separate HiFi and short-read callers, optional SVDB or Truvari merges within each technology and depth, and a common Truvari benchmark for individual and merged calls.</desc>
+  <defs>
+    <style>
+      text { font-family: "DejaVu Sans", sans-serif; fill: #142c46; font-size: 17px }
+      .title { font-size: 29px; font-weight: bold; fill: white }
+      .head { font-size: 18px; fill: #d3e6fb }
+      .step { font-size: 20px; font-weight: bold }
+      .num { font-size: 17px; font-weight: bold; fill: #2257aa; letter-spacing: 2px }
+      .name { font-weight: bold; font-size: 18px }
+      .note { fill: #4a6078; font-size: 16px }
+      .lr { fill: #164b9c; font-weight: bold }
+      .sr { fill: #006858; font-weight: bold }
+      .flow { stroke: #52708e; stroke-width: 2; fill: none; marker-end: url(#arrow) }
+      .line { stroke: #cfdae6; stroke-width: 1.5 }
+      .box { fill: #f0f4f9; stroke: #d3dfeb }
+    </style>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
+      <path d="M0 0 L6 3 L0 6Z" fill="#52708e"/>
+    </marker>
+  </defs>
+  <rect width="1280" height="856" fill="#fff"/>
+  <rect width="1280" height="68" fill="#132f4d"/>
+  <text x="30" y="44" class="title">SV benchmarking across coverage levels</text>
+  <text x="1250" y="42" text-anchor="end" class="head">Nextflow 25.10.0  ·  nf-schema 2.7.0</text>
+
+  <text x="30" y="107" class="num">01</text>
+  <text x="30" y="136" class="step">Downsample</text>
+  <text x="30" y="163" class="note">Source BAM only</text>
+  <g text-anchor="middle">
+    <rect class="box" x="236" y="89" width="232" height="85" rx="8"/>
+    <text class="name" x="352" y="124">SAMtools 1.22.1</text>
+    <text x="352" y="150">Index source BAM</text>
+    <path class="flow" d="M473 131 H493"/>
+    <rect class="box" x="497" y="89" width="232" height="85" rx="8"/>
+    <text class="name" x="613" y="124">mosdepth 0.3.11</text>
+    <text x="613" y="150">Measure depth</text>
+    <path class="flow" d="M734 131 H754"/>
+    <rect class="box" x="758" y="89" width="232" height="85" rx="8"/>
+    <text class="name" x="874" y="124">SAMtools 1.22.1</text>
+    <text x="874" y="150">Subsample and index</text>
+    <path class="flow" d="M995 131 H1015"/>
+    <rect class="box" x="1019" y="89" width="232" height="85" rx="8"/>
+    <text class="name" x="1135" y="124">mosdepth 0.3.11</text>
+    <text x="1135" y="150">Check achieved depth</text>
+  </g>
+  <path class="line" d="M30 195 H1251"/>
+  <text x="30" y="237" class="num">02</text>
+  <text x="30" y="266" class="step">Call variants</text>
+  <text x="30" y="302" class="note">Start here for</text>
+  <text x="30" y="325" class="note">existing BAMs</text>
+  <text x="30" y="348" class="note">at target depths.</text>
+  <g text-anchor="middle">
+    <rect class="box" x="236" y="214" width="1015" height="43" rx="7"/>
+    <text x="743" y="242"><tspan class="name">SAMtools 1.22.1</tspan>  ·  Validate each BAM against the reference and build its index</text>
+    <path class="flow" d="M484 259 V278"/>
+    <path class="flow" d="M1003 259 V278"/>
+    <rect x="236" y="281" width="496" height="109" rx="8" fill="#e7f0ff" stroke="#b1ccf6"/>
+    <text x="484" y="308" class="lr">HiFi</text>
+    <text x="484" y="339"><tspan class="name">Sawfish 2.3.1</tspan>  ·  discover → joint-call</text>
+    <text x="484" y="368" class="name">Sniffles2 2.8.0</text>
+    <rect x="755" y="281" width="496" height="109" rx="8" fill="#e1f6ef" stroke="#a1d6c6"/>
+    <text x="1003" y="308" class="sr">Short reads</text>
+    <text x="1003" y="339" class="name">Manta 1.6.0  ·  TIDDIT 3.9.7</text>
+    <text x="1003" y="368"><tspan class="name">GATK gCNV</tspan>  ·  OLWGS 4.1.9.0  /  native 4.6.2.0</text>
+    <path class="flow" d="M484 392 V411"/>
+    <path class="flow" d="M1003 392 V411"/>
+    <rect class="box" x="236" y="414" width="1015" height="43" rx="7"/>
+    <text x="743" y="442"><tspan class="name">BCFtools 1.24</tspan>  ·  Check the sample, sort and index each caller VCF</text>
+  </g>
+  <path class="line" d="M30 475 H1251"/>
+  <text x="30" y="514" class="num">03</text>
+  <text x="30" y="543" class="step">Select callsets</text>
+  <text x="30" y="579" class="note">Separate by depth</text>
+  <text x="30" y="602" class="note">and technology.</text>
+  <g text-anchor="middle">
+    <rect class="box" x="236" y="495" width="289" height="148" rx="8"/>
+    <text class="name" x="381" y="540">Individual callers</text>
+    <text x="381" y="571">Keep each selected</text>
+    <text x="381" y="596">caller VCF as is</text>
+    <rect x="545" y="495" width="706" height="148" rx="8" fill="#f3effc" stroke="#d4c7f1"/>
+    <text x="898" y="522">BCFtools 1.24  ·  Sort and index merge inputs</text>
+    <path class="flow" d="M726 531 V548"/>
+    <path class="flow" d="M1070 531 V548"/>
+    <rect x="561" y="552" width="329" height="45" rx="6" fill="#fff"/>
+    <rect x="906" y="552" width="329" height="45" rx="6" fill="#fff"/>
+    <text x="726" y="581" class="name">SVDB 2.12.2 merge</text>
+    <text x="1070" y="581" class="name">Truvari 5.5.0 collapse</text>
+    <text x="898" y="627">BCFtools 1.24  ·  Sort and index each merged VCF</text>
+  </g>
+  <path class="line" d="M30 664 H1251"/>
+  <text x="30" y="704" class="num">04</text>
+  <text x="30" y="733" class="step">Benchmark</text>
+  <text x="30" y="760" class="note">Per callset</text>
+  <g text-anchor="middle">
+    <rect class="box" x="236" y="683" width="232" height="85" rx="8"/>
+    <text class="name" x="352" y="718">Python 3.12</text>
+    <text x="352" y="744">Assign query IDs</text>
+    <path class="flow" d="M473 725 H493"/>
+    <rect class="box" x="497" y="683" width="232" height="85" rx="8"/>
+    <text class="name" x="613" y="718">Truvari 5.5.0</text>
+    <text x="613" y="744">Bench against truth</text>
+    <path class="flow" d="M734 725 H754"/>
+    <rect class="box" x="758" y="683" width="232" height="85" rx="8"/>
+    <text class="name" x="874" y="718">Truvari 5.5.0</text>
+    <text x="874" y="744">Type and size counts</text>
+    <path class="flow" d="M995 725 H1015"/>
+    <rect class="box" x="1019" y="683" width="232" height="85" rx="8"/>
+    <text class="name" x="1135" y="718">Python 3.8+</text>
+    <text x="1135" y="744">Write TSV reports</text>
+  </g>
+  <rect x="0" y="791" width="1280" height="65" fill="#132f4d"/>
+  <text x="30" y="831" class="head">HG002 GIAB v5.0q   /   GRCh38   /   50–50,000 bp</text>
+  <text x="1250" y="831" class="head" text-anchor="end">ALL  ·  DEL  ·  INS      |      Optional length bins and BED regions</text>
+</svg>
