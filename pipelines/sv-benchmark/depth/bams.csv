@@ -1,0 +1,7 @@
+sample,label,type,bam,sex
+HG002,HG002_20x_lr,lr,reads/lr/20x.bam,1
+HG002,HG002_25x_lr,lr,reads/lr/25x.bam,1
+HG002,HG002_30x_lr,lr,reads/lr/30x.bam,1
+HG002,HG002_20x_sr,sr,reads/sr/20x.bam,1
+HG002,HG002_25x_sr,sr,reads/sr/25x.bam,1
+HG002,HG002_30x_sr,sr,reads/sr/30x.bam,1

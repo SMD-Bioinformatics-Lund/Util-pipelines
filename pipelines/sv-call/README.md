@@ -108,19 +108,11 @@ Set `--tiddit_assembly false` to run with TIDDIT's `--skip_assembly` option and 
 
 #### OLWGS models on Hopper
 
-Supply `--sr_platform illumina` for NovaSeq 6000 or `--sr_platform illuminax` for NovaSeq X. Alternatively, fill in `platform` on each short-read CSV row. This adds GATK to the default short-read callers. An explicit `--callers` list takes precedence. Use one platform and sex per short-read panel and supply `sex` in the CSV. For example, with a NovaSeq X panel run
+To include GATK gCNV, set `--sr_platform illumina` (NovaSeq 6000) or `--sr_platform illuminax` (NovaSeq X), or fill in the CSV `platform` column. Supply `sex` and use one platform and sex per short-read panel.
 
-```bash
-nextflow run pipelines/sv-call -profile slurm,singularity \
-    --input shortread.csv --technology shortread --sr_platform illuminax \
-    --outdir results/sv-call
-```
-
-The [model resolver](../../bin/olwgs_gcnv.py) uses `python3` on the launch host or the executable specified by `UTIL_PIPELINES_PYTHON`. The depth benchmark sets this automatically. For a standalone run on Hopper without Python on the path, load `GCCcore/12.3.0` and `Python/3.11.3` before submitting.
-
-The resolver selects the matching WGS table row and its model shards before submitting tasks. The [OLWGS reference table and image](../sv-benchmark/depth/README.md#short-reads-with-olwgs-models) can be overridden with `--olwgs_ref_csv`, `--olwgs_dict` and `--olwgs_image`. The image is a local Singularity file shared with the workers. Each run records the selected resources in `pipeline_info/olwgs-*.json`.
-
-The original segments retain the model chromosome names. The caller VCF uses the BAM reference names for merging. The conversion supports equal-length GRCh38 aliases such as `1` and `chr1` without changing coordinates. Reference masking and alignment differences can still affect counts.
+- The [model resolver](../../bin/olwgs_gcnv.py) records its selection in `pipeline_info/olwgs-*.json`. Override defaults with `--olwgs_ref_csv`, `--olwgs_dict` and `--olwgs_image`.
+- For standalone runs without `python3`, load `GCCcore/12.3.0` and `Python/3.11.3` or set `UTIL_PIPELINES_PYTHON`. The [depth launcher](../sv-benchmark/depth/README.md) handles this automatically.
+- GATK segments retain model contig names. The caller VCF uses matching GRCh38 names from the BAM reference without changing coordinates. Masking and alignment differences can affect counts.
 
 #### Custom models
 

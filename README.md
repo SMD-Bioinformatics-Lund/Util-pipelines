@@ -9,7 +9,7 @@ Reusable Nextflow DSL2 pipelines with nf-core-style CSV samplesheets, versioned 
 | [SV merging](pipelines/sv-merge/) | Singleton caller VCFs | Indexed SVDB and/or Truvari merged VCFs |
 | [SV annotation and ranking](pipelines/sv-annotate/) | GRCh38 SV VCFs and annotation resources | GENMOD scores, ranked TSVs, and optional population evidence |
 | [GIAB SV benchmarking](pipelines/sv-benchmark/) | SV VCFs, GIAB truth, and confident regions | Truvari metrics, plots, and optional GIAB genomic stratification |
-| [SV benchmarking by depth](pipelines/sv-benchmark/depth/) | Source BAMs with target depths or a CSV of downsampled BAMs | Individual and merged callsets, Truvari metrics by coverage and type, optional length and BED strata |
+| [SV benchmarking by depth](pipelines/sv-benchmark/depth/) | Source BAMs or a CSV of downsampled BAMs | Truvari scores by depth and variant type for individual and merged calls |
 
 Use Nextflow 25.10 or later. Run from a clone of this repository and select the pipeline directory. Choose `-profile docker`, `-profile singularity`, `-profile apptainer`, or `-profile conda` for tool dependencies. Add `slurm` to the profile list for cluster execution.
 
@@ -18,8 +18,6 @@ nextflow run pipelines/sv-call --help
 ```
 
 Paths in an input CSV can be absolute or relative to that CSV. Downsampling publishes a `samplesheet.csv` for SV calling. SV calling publishes a `callsets.csv` for standalone merging when multiple callers run. Primary VCF samplesheets from calling, merging, and annotation can go directly into benchmarking.
-
-To run those steps in one command, use the [depth benchmark launcher](examples/sv-depth.slurm.sh). Its [guide and workflow diagram](pipelines/sv-benchmark/depth/README.md) cover caller selection, the Hopper OLWGS GATK models, merge settings, software versions and stratified reports.
 
 The `slurm` profile defaults worker jobs to `grace-lowest`. The Slurm launch scripts submit the Nextflow controller to `grace-low`. [SV calling template](examples/sv-call.slurm.sh) · [SV merging template](examples/sv-merge.slurm.sh) · [SV annotation template](examples/sv-annotate.slurm.sh) · [GIAB benchmarking template](examples/sv-benchmark.slurm.sh)
 
