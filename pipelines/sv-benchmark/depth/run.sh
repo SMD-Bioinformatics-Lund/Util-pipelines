@@ -8,6 +8,9 @@
 #SBATCH --partition=grace-low
 set -euo pipefail
 
+# Optional limit on queued and running SV calling tasks. Leave unset for Nextflow defaults.
+# export UTIL_PIPELINES_MAX_JOBS=6
+
 here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 # Slurm runs a copy from its spool. Accept a checkout in the project or the checkout itself.
 if [[ ! -f "$here/run.py" ]]; then

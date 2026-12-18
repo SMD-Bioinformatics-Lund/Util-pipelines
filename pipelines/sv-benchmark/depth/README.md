@@ -20,6 +20,8 @@ sbatch util_pipelines/examples/sv-depth.slurm.sh \
 
 To preview, replace `sbatch` with `bash` and append `--dry-run`.
 
+Nextflow and Slurm set the default concurrency. To cap SV calling at six queued or running tasks for this run, replace `sbatch` with `UTIL_PIPELINES_MAX_JOBS=6 sbatch`.
+
 ## Read the results
 
 **`results/hg002-depth/metrics.tsv`** gives precision, recall and F1 by depth, technology and callset. `ALL` combines deletions (`DEL`) and sequence-resolved insertions (`INS`) of 50–50,000 bp. Duplications are excluded, so only deletions count for GATK gCNV.

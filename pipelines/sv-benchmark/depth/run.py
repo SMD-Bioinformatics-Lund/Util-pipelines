@@ -62,7 +62,10 @@ def arguments():
                        help="Add inside/outside scores for a BED track. Repeat for more tracks")
     group.add_argument("--report-only", type=Path, metavar="RUN",
                        help="Read completed wrapper results and write tables to a fresh --outdir")
-    group = parser.add_argument_group("Execution")
+    group = parser.add_argument_group(
+        "Execution",
+        "SV calling keeps Nextflow's queue size by default. To cap queued and running Slurm tasks at six, "
+        "use UTIL_PIPELINES_MAX_JOBS=6 sbatch.")
     group.add_argument("--dry-run", action="store_true", help="Print the plan without writing or submitting")
     group.add_argument("--resume", action="store_true", help="Restart the same run with Nextflow -resume")
     group.add_argument("--profile", default="slurm,singularity")

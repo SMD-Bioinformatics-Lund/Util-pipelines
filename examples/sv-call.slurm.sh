@@ -9,8 +9,8 @@
 
 set -euo pipefail
 
-# Uncomment and change this to override the default of two queued or running worker jobs.
-# export UTIL_PIPELINES_MAX_JOBS=2
+# Optional limit on queued and running SV calling tasks. Leave unset for Nextflow defaults.
+# export UTIL_PIPELINES_MAX_JOBS=6
 
 # Adjust module names for your cluster.
 module load Java/17.0.6
