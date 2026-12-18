@@ -220,7 +220,8 @@ def selectedCallers(boolean use_olwgs = false) {
 def olwgsResources(rows) {
     // Use the depth driver's resolver before scheduling any tasks. Pass only platform and sex.
     def resolver = projectDir.resolve('../../bin/olwgs_gcnv.py').normalize()
-    def command = ['python3', '-B', resolver.toString(), '--rows', JsonOutput.toJson(rows)]
+    def python = System.getenv('UTIL_PIPELINES_PYTHON') ?: 'python3'
+    def command = [python, '-B', resolver.toString(), '--rows', JsonOutput.toJson(rows)]
     for (name in ['sr_platform', 'olwgs_ref_csv', 'olwgs_dict', 'olwgs_image']) {
         if (params[name]) {
             command.add('--' + name.replace('_', '-'))

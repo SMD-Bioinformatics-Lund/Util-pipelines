@@ -116,7 +116,9 @@ nextflow run pipelines/sv-call -profile slurm,singularity \
     --outdir results/sv-call
 ```
 
-The [model resolver](../../bin/olwgs_gcnv.py) uses Python 3 on the launch host. It selects the matching WGS table row and its model shards before submitting tasks. The [OLWGS reference table and image](../sv-benchmark/depth/README.md#short-reads-with-olwgs-models) can be overridden with `--olwgs_ref_csv`, `--olwgs_dict` and `--olwgs_image`. The image is a local Singularity file shared with the workers. Each run records the selected resources in `pipeline_info/olwgs-*.json`.
+The [model resolver](../../bin/olwgs_gcnv.py) uses `python3` on the launch host or the executable specified by `UTIL_PIPELINES_PYTHON`. The depth benchmark sets this automatically. For a standalone run on Hopper without Python on the path, load `GCCcore/12.3.0` and `Python/3.11.3` before submitting.
+
+The resolver selects the matching WGS table row and its model shards before submitting tasks. The [OLWGS reference table and image](../sv-benchmark/depth/README.md#short-reads-with-olwgs-models) can be overridden with `--olwgs_ref_csv`, `--olwgs_dict` and `--olwgs_image`. The image is a local Singularity file shared with the workers. Each run records the selected resources in `pipeline_info/olwgs-*.json`.
 
 The original segments retain the model chromosome names. The caller VCF uses the BAM reference names for merging. The conversion supports equal-length GRCh38 aliases such as `1` and `chr1` without changing coordinates. Reference masking and alignment differences can still affect counts.
 

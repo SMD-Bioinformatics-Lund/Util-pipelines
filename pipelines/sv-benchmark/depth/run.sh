@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=sv-depth
-#SBATCH --output=sv-depth-%j.log
+#SBATCH --output=slurm_logs/%x-%j.log
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=4G
@@ -23,9 +23,41 @@ if [[ ! -f "$here/run.py" ]]; then
     fi
 fi
 
+load_modules=0
 if [[ -n "${SLURM_JOB_ID:-}" && "${SV_BENCHMARK_MODULES:-1}" == 1 ]]; then
+    load_modules=1
     module load Java/17.0.6
     module load singularity/3.8.0
     module load nextflow/25.10.0
 fi
-exec python3 -B "$here/run.py" "$@"
+
+# The driver starts Nextflow on the submission host. Its interpreter must also
+# work from the separate launch directories used by the OLWGS model resolver.
+find_depth_python() {
+    local candidate
+    for candidate in "$@"; do
+        if "$candidate" -B -c 'import sys; sys.version_info >= (3, 8) or sys.exit(1); print(sys.executable)' 2>/dev/null; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+if [[ -n "${UTIL_PIPELINES_PYTHON:-}" ]]; then
+    python_bin=$(find_depth_python "$UTIL_PIPELINES_PYTHON") || {
+        echo 'UTIL_PIPELINES_PYTHON must point to a Python 3.8 or later executable.' >&2
+        exit 1
+    }
+elif ! python_bin=$(find_depth_python python3 python); then
+    if (( load_modules )); then
+        if ! module load GCCcore/12.3.0 || ! module load Python/3.11.3; then
+            module load Python || echo 'Could not load a default Python module.' >&2
+        fi
+    fi
+    python_bin=$(find_depth_python python3 python) || {
+        echo 'sv-depth needs Python 3.8+. Load Python or export UTIL_PIPELINES_PYTHON=/path/to/python before submitting.' >&2
+        exit 1
+    }
+fi
+export UTIL_PIPELINES_PYTHON="$python_bin"
+exec "$python_bin" -B "$here/run.py" "$@"

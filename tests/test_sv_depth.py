@@ -69,6 +69,43 @@ class BenchmarkTest(unittest.TestCase):
             self.assertIn(str(submit / "reads.bam"), plan)
         self.assertFalse(self.output.exists())
 
+    def test_slurm_without_python(self):
+        spool = self.root / "slurm_script"
+        shutil.copy(ENTRY, spool)
+        self.assertIn("#SBATCH --output=slurm_logs/%x-%j.log", spool.read_text())
+        # A minimal batch PATH with no Python until the module adds it.
+        commands = self.root / "commands"
+        commands.mkdir()
+        for name in ("dirname", "readlink"):
+            (commands / name).symlink_to(shutil.which(name))
+        (self.root / "python3").symlink_to(sys.executable)
+        startup = self.root / "modules.sh"
+        startup.write_text("""
+module() {
+    echo "$2" >> "$PWD/loaded"
+    case "$2" in
+        GCCcore/12.3.0) gcc_loaded=1 ;;
+        Python/3.11.3) [[ "$gcc_loaded" == 1 ]] && export PATH="$PWD:$PATH" ;;
+    esac
+}
+""")
+        env = dict(os.environ, PATH=str(commands), BASH_ENV=str(startup), SLURM_JOB_ID="42",
+                   SLURM_SUBMIT_DIR=str(self.root), UTIL_PIPELINES_DIR=str(ROOT),
+                   SV_BENCHMARK_MODULES="1", UTIL_PIPELINES_PYTHON="")
+        cmd = [spool, "--lr-ready", "reads.bam", "--depths", "20", "--outdir", self.output, "--dry-run"]
+        result = subprocess.run(cmd, env=env, cwd=self.root, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("[benchmark]", result.stdout)
+        self.assertEqual((self.root / "loaded").read_text().splitlines()[-2:],
+                         ["GCCcore/12.3.0", "Python/3.11.3"])
+        env.update(SV_BENCHMARK_MODULES="0", UTIL_PIPELINES_PYTHON=sys.executable)
+        subprocess.run(cmd, env=env, cwd=self.root, text=True, capture_output=True, check=True)
+        env["UTIL_PIPELINES_PYTHON"] = "missing-python"
+        missing = subprocess.run(cmd, env=env, cwd=self.root, text=True, capture_output=True)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("UTIL_PIPELINES_PYTHON", missing.stderr)
+        self.assertFalse(self.output.exists())
+
     def test_bad_settings_fail_before_running(self):
         for options in (["--lr-ready", "one.bam"], ["--lr-bam", "x.bam", "--lr-callers", "manta"],
                         ["--lr-bam", "x.bam", "--truth-vcf", "truth.vcf.gz"],
