@@ -149,7 +149,7 @@
         },
         "tiddit_bwa_index_dir": {
             "type": "string",
-            "description": "Optional directory with reference.fa.amb, .ann, .bwt, .pac and .sa for the exact reference FASTA used in this run.",
+            "description": "Leave unset to build one BWA index per run. To reuse an index, supply a directory with reference.fa.amb, .ann, .bwt, .pac and .sa for the exact run FASTA.",
             "format": "directory-path"
         },
         "sr_platform": {

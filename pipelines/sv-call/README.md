@@ -93,7 +93,7 @@ nextflow run pipelines/sv-call -profile slurm,singularity \
 
 ### TIDDIT assembly and reference index
 
-By default, the pipeline builds one BWA index for TIDDIT. To save it for future runs, copy the five files from a completed `TIDDIT_REFERENCE` task to a shared reference location, keeping their names.
+With local assembly enabled, TIDDIT builds one BWA index from the run FASTA and shares it across all short-read BAMs. Leave `tiddit_bwa_index_dir` unset for this default. To reuse an index across runs, copy the five files from a completed `TIDDIT_REFERENCE` task.
 
 ```bash
 mkdir -p /refs/GRCh38/tiddit-bwa

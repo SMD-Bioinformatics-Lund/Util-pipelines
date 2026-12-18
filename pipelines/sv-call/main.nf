@@ -1,5 +1,6 @@
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
+import java.nio.file.Files
 
 include { paramsHelp; paramsSummaryLog; validateParameters } from 'plugin/nf-schema'
 include { inputPath; readSamplesheet; referenceFiles } from '../../subworkflows/local/inputs'
@@ -59,9 +60,14 @@ workflow {
     def ref = referenceFiles(params.fasta)
     def tiddit_index_files = []
     if (run_tiddit && params.tiddit_assembly && params.tiddit_bwa_index_dir) {
-        def index_dir = inputPath(params.tiddit_bwa_index_dir, launchDir, '--tiddit_bwa_index_dir', true)
+        def index_dir = launchDir.resolve(params.tiddit_bwa_index_dir.toString()).normalize()
         tiddit_index_files = ['amb', 'ann', 'bwt', 'pac', 'sa'].collect { suffix ->
-            inputPath("reference.fa.${suffix}", index_dir, '--tiddit_bwa_index_dir')
+            def index = index_dir.resolve("reference.fa.${suffix}")
+            if (!Files.isRegularFile(index) || !Files.isReadable(index) || Files.size(index) == 0) {
+                error "Missing, unreadable or empty BWA index file ${index}. " +
+                      "Unset --tiddit_bwa_index_dir to build the index from the run FASTA."
+            }
+            index
         }
     }
     def excluded = use_sawfish_cnv ? inputPath(params.cnv_excluded_regions, launchDir, '--cnv_excluded_regions') : []
@@ -112,8 +118,11 @@ workflow {
         log.info "TIDDIT local assembly ${params.tiddit_assembly ? 'enabled' : 'disabled'}"
         tiddit_indexes = channel.value(tiddit_index_files)
         if (params.tiddit_assembly && !tiddit_index_files) {
+            log.info "TIDDIT will build one BWA index for all short-read BAMs from ${ref[0]}"
             TIDDIT_REFERENCE(channel.value(ref[0]))
             tiddit_indexes = TIDDIT_REFERENCE.out.indexes
+        } else if (tiddit_index_files) {
+            log.info "TIDDIT will reuse the BWA index in ${params.tiddit_bwa_index_dir}"
         }
         TIDDIT(shortread, reference, tiddit_indexes, params.tiddit_assembly, params.tiddit_min_sv_size,
                params.tiddit_min_mapq, params.tiddit_min_pairs, params.tiddit_min_split_reads)

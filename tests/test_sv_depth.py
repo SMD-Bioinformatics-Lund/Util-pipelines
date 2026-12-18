@@ -53,6 +53,17 @@ class BenchmarkTest(unittest.TestCase):
         self.assertEqual(plan.count("[benchmark]"), 1)
         self.assertFalse(self.output.exists())
 
+    @unittest.skipUnless(shutil.which("nextflow"), "Needs Nextflow to resolve the shared reference config")
+    def test_slurm_builds_tiddit_index_by_default(self):
+        project = ROOT / "pipelines/sv-call"
+        result = subprocess.run(
+            ["nextflow", "-C", project / "nextflow.config", "config", project, "-profile", "slurm,singularity", "-flat"],
+            cwd=self.root, env=dict(os.environ, NXF_OFFLINE="true", NXF_DISABLE_CHECK_LATEST="true"),
+            capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("params.tiddit_assembly = true", result.stdout.splitlines())
+        self.assertIn("params.tiddit_bwa_index_dir = null", result.stdout.splitlines())
+
     def test_slurm_spool(self):
         spool = self.root / "slurm_script"
         shutil.copy(ENTRY, spool)
