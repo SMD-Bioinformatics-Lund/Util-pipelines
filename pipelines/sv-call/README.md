@@ -69,11 +69,14 @@ Run `nextflow run pipelines/sv-call --help` for the other parameters. Add `-resu
 | Sniffles2 | 4 | 40 GB | 12 h | Uses 50 bp minimum SV length, 3 supporting reads, 500 bp minimum alignment length, and MAPQ 20. Uses the `tandem_repeats` BED when configured. |
 | Manta | 56 | 150 GB | 15 h | Runs single-sample diploid germline WGS calling with 50 bp minimum scored size, 3 minimum candidate spanning observations, and 20 minimum passing variant QUAL. |
 | TIDDIT | 2 | 15 GB | 10 h | Uses 50 bp minimum SV size, MAPQ 5, support thresholds of 3 pairs and 3 split reads, and local assembly. Baseline ploidy is 2. |
-| GATK gCNV | 10 | 50 GB | 7 h + 3 h per model shard | Optional short-read caller. Counts reads in model intervals, infers contig ploidy, calls in CASE mode, and emits segments. The extra `QS` threshold `--gcnv_min_quality` defaults to 0. |
+| GATK counts | 2 | 50 GB | 2 h | Count reads in model intervals once per BAM. |
+| GATK ploidy | 10 | 50 GB | 2 h | Validate the model intervals and infer contig ploidy once per BAM. |
+| GATK gCNV | 8 | 50 GB | 3 h per shard | Run one independent CASE task per model shard. |
+| GATK postprocessing | 5 | 50 GB | 3 h | Combine the shards for one BAM and emit segments. The extra `QS` threshold `--gcnv_min_quality` defaults to 0. |
 
 Sawfish CNV calling uses `cnv_excluded_regions` and the appropriate `cnv_expected_xy_cn` or `cnv_expected_xx_cn` BED for the samples in the CSV. Put expected copy number in BED column 5. Use `--sawfish_cnv false` for breakpoint-only Sawfish calling. [Sawfish user guide](https://github.com/PacificBiosciences/sawfish/blob/main/docs/user_guide.md)
 
-Short-read requests follow the OLWGS whole-genome caller settings. GATK runs the stages sequentially in one task with the peak CPU and memory requests and the sum of the stage times. Its Java heap is capped at 20 GiB for read counting and ploidy and 25 GiB for calling and postprocessing.
+Short-read requests follow the OLWGS whole-genome caller settings. GATK shards run in parallel as resources allow. Each BAM proceeds to postprocessing as soon as all its shards finish. The Java heap is capped at 20 GiB for counting and ploidy and 25 GiB for calling and postprocessing.
 
 Manta passes the task CPU and memory requests to its workflow as `-j` and `-g`. Override the process selectors in a site config when needed. [Caller resource defaults](nextflow.config)
 

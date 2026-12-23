@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -117,44 +118,81 @@ class OlwgsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No matching"):
             olwgs_case.translated("X", olwgs_case.aliases({"1": 100}, {"chr1": 100}))
 
-    def test_round_trip(self):
-        # Run the actual helper scripts. Only the GATK executable is replaced.
-        original = Path.cwd()
-        os.chdir(self.root)
-        self.addCleanup(os.chdir, original)
-        self.shards.rename("shards.csv")  # The task stages only the model directories.
+    def fake_environment(self):
+        gatk = self.root / "gatk"
+        shutil.copyfile(ROOT / "tests/fixtures/gcnv/gatk.py", gatk)
+        gatk.chmod(0o755)
+        (self.root / "activate").write_text('test "$1" = gatk\n')
+        (self.root / "python").symlink_to(sys.executable)
         self.dictionary.write_text(self.dictionary.read_text().rstrip("\n"))
+        return dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}")
 
-        def gatk(cmd, check):
-            tool = cmd[3]
-            if tool == "CollectReadCounts":
-                self.assertIn("chrX\t1\t100", Path("counting.interval_list").read_text())
-                Path("bam.counts.tsv").write_text(Path("reference.dict").read_text() +
-                    "@RG\tID:GATK\tSM:HG002\nCONTIG\tSTART\tEND\tCOUNT\n"
-                    "chr1\t1\t100\t10\nchrX\t1\t100\t5\nchrY\t1\t100\t4\n")
-            elif tool == "DetermineGermlineContigPloidy":
-                counts = Path("counts.tsv").read_text()
-                self.assertIn("\nX\t1\t100\t5\n", counts)
-                self.assertIn("SN:Y\tLN:500\n@RG\tID:GATK\tSM:HG002\n", counts)
-                self.assertNotIn("chrX", counts)
-                folder = Path("gcnv_case/ploidy-calls/SAMPLE_0")
-                folder.mkdir(parents=True)
-                (folder / "contig_ploidy.tsv").write_text("CONTIG\tPLOIDY\n1\t2\nX\t1\nY\t1\n")
-            elif tool == "GermlineCNVCaller":
-                self.assertIn("CASE", cmd)
-            elif tool == "PostprocessGermlineCNVCalls":
-                self.assertEqual(cmd.count("--model-shard-path"), 2)
-                self.assertEqual([cmd[i+1] for i, v in enumerate(cmd) if v == "--allosomal-contig"], ["X", "Y"])
-                Path("gcnv_case/segments.vcf").write_text(
-                    "##fileformat=VCFv4.2\n##contig=<ID=X,length=900>\n"
-                    "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tHG002\n"
-                    "X\t1\ta\tN\t<DEL>,<DUP>\t.\tPASS\tEND=100\tGT:CN\t1:0\n")
-            else:
-                self.fail(tool)
-        with patch.object(sys, "path", [str(HELPERS), *sys.path]), patch.object(subprocess, "run", gatk):
-            olwgs_case.main("HG002", 0, 25000, 20000)
-        vcf = Path("gatk.vcf").read_text()
+    def test_round_trip(self):
+        # Exercise each helper in a separate directory, with only GATK replaced.
+        env = self.fake_environment()
+
+        def stage(name, *args, **inputs):
+            task = self.root / name
+            task.mkdir()
+            for dest, path in inputs.items():
+                (task / dest).parent.mkdir(exist_ok=True, parents=True)
+                (task / dest).symlink_to(path)
+            subprocess.run([sys.executable, "-B", HELPERS / "run_gcnv_case.py", "--java-memory-mb", "100",
+                            *args], env=env, cwd=task, check=True)
+            return task
+
+        (self.root / "reads.bam").write_text("20")
+        counts = stage("counts", "counts", "--olwgs", **{p: self.root / p for p in
+            ("reads.bam", "model.dict", "model.interval_list", "reference.fa.fai")})
+        models = {"models/1": self.root / "models/b", "models/2": self.root / "models/a"}
+        ploidy = stage("ploidy", "ploidy", **models, **{"counts.tsv": counts / "counts.tsv",
+                       "ploidy-model": self.root / "ploidy-model"})
+        calls = {}
+        for dest, model in models.items():
+            task = stage(model.name, "shard", model=model, **{"counts.tsv": counts / "counts.tsv",
+                         "ploidy-calls": ploidy / "gcnv_case/ploidy-calls"})
+            calls[dest.replace("models", "calls")] = task / "gcnv_case/shard-calls"
+        post = stage("post", "postprocess", "--sample", "HG002", "--min-quality", "0", **models, **calls,
+                     **{"model.dict": self.dictionary, "contigs.json": counts / "contigs.json",
+                        "ploidy-calls": ploidy / "gcnv_case/ploidy-calls"})
+        vcf = (post / "gatk.vcf").read_text()
         self.assertIn("##contig=<ID=chrX,length=900>", vcf)
-        self.assertIn("\nchrX\t1\ta\tN\t<DEL>", vcf)
+        self.assertIn("\nchrX\t1\td20\tN\t<DEL>", vcf)
         self.assertIn("END=100", vcf)
-        self.assertIn("\nX\t1\t100", Path("model.interval_list").read_text())
+        self.assertIn("\nX\t1\t100", (self.root / "model.interval_list").read_text())
+
+    @unittest.skipUnless(shutil.which("nextflow"), "Needs Nextflow for the parallel workflow test")
+    def test_parallel_shards(self):
+        env = self.fake_environment()
+        env.update(NXF_OFFLINE="true", NXF_DISABLE_CHECK_LATEST="true", SHARD_BARRIER=str(self.root))
+        # Two BAMs share the same sample name. The models are in reverse alphabetical order.
+        for depth in ("20", "30"):
+            (self.root / f"{depth}.bam").write_text(depth)
+        (self.root / "reads.bam.bai").touch()
+        (self.root / "reference.fa").touch()
+        (self.root / "nextflow.config").write_text(
+            "executor.cpus = 4\nexecutor.memory = '4 GB'\nprocess.memory = '256 MB'\n"
+            "trace.enabled = true\ntrace.fields = 'process,status'\ntrace.file = 'tasks.tsv'\n")
+        workflow = ROOT / "subworkflows/local/gatk_gcnv"
+        (self.root / "main.nf").write_text(f"""
+include {{ GATK_GCNV }} from '{workflow}'
+workflow {{
+    reads = channel.of('20', '30').map {{ depth ->
+        tuple([id: depth, sample: 'HG002'], file(depth + '.bam'), file('reads.bam.bai'))
+    }}
+    reference = channel.value(tuple(file('reference.fa'), file('reference.fa.fai')))
+    models = tuple(file('model.interval_list'), file('model.dict'), file('ploidy-model'),
+                   [file('models/b'), file('models/a')])
+    GATK_GCNV(reads, reference, models, file('{HELPERS}'), 'chrX,chrY', 0, true, 'test')
+    GATK_GCNV.out.vcf.view {{ meta, source, vcf -> meta.id + ' ' + source + ' ' + vcf.text.readLines().last() }}
+}}
+""")
+        run = subprocess.run(["nextflow", "run", "main.nf", "-ansi-log", "false"], cwd=self.root, env=env,
+                             capture_output=True, text=True, timeout=90)
+        log = run.stdout + run.stderr
+        self.assertEqual(run.returncode, 0, log)
+        tasks = (self.root / "tasks.tsv").read_text().splitlines()
+        for process, count in (("COUNTS", 2), ("PLOIDY", 2), ("SHARD", 4), ("POSTPROCESS", 2)):
+            self.assertEqual(tasks.count(f"GATK_GCNV:GATK_GCNV_{process}\tCOMPLETED"), count, tasks)
+        for depth in ("20", "30"):
+            self.assertIn(f"{depth} gatk chrX\t1\td{depth}\tN\t<DEL>", log)

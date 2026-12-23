@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Run one evaluation sample against frozen ploidy and CNV model shards."""
+"""Run one gCNV stage in its own Nextflow work directory."""
 
 import argparse
 import csv
+import json
 from pathlib import Path
 import subprocess
 
@@ -31,58 +32,95 @@ def validate_intervals(counts, ploidy_model, model_shards):
             seen.update(modeled)
 
 
-def run_case(counts, ploidy_model, model_shards, sequence_dictionary, output, allosomal_contigs, java_memory_mb,
-             ploidy_java_memory_mb=None):
-    models = [Path(model) for model in model_shards]
+def gatk(java_memory_mb, tool, *args):
+    subprocess.run(["gatk", "--java-options", f"-Xmx{java_memory_mb}m -XX:-UsePerfData",
+                    tool, *map(str, args)], check=True)
+
+
+def collect_counts(java_memory_mb, olwgs, allosomal_contigs):
+    if olwgs:
+        import olwgs_case
+        dictionary, contigs = olwgs_case.counting_reference()
+        regions, counts = "counting.interval_list", "bam.counts.tsv"
+    else:
+        Path("reference.dict").symlink_to("model.dict")
+        contigs = dict(allosomes=allosomal_contigs)
+        regions, counts = "model.interval_list", "counts.tsv"
+    gatk(java_memory_mb, "CollectReadCounts", "-I", "reads.bam", "-R", "reference.fa", "-L", regions,
+         "--interval-merging-rule", "OVERLAPPING_ONLY", "--format", "TSV", "-O", counts)
+    if olwgs:
+        olwgs_case.model_counts(contigs["names"], dictionary)
+    Path("contigs.json").write_text(json.dumps(contigs))
+
+
+def infer_ploidy(java_memory_mb):
+    models = sorted(Path("models").iterdir())
     if not models or any(not model.is_dir() for model in models):
         raise ValueError("Every CNV model shard must be an extracted model directory")
-    if not Path(ploidy_model).is_dir():
+    if not Path("ploidy-model").is_dir():
         raise ValueError("The ploidy model must be an extracted model directory")
     if len({model.resolve() for model in models}) != len(models):
         raise ValueError("Duplicate model shards")
-    validate_intervals(counts, ploidy_model, models)
-    output = Path(output)
+    validate_intervals("counts.tsv", "ploidy-model", models)
+    Path("gcnv_case").mkdir()
+    gatk(java_memory_mb, "DetermineGermlineContigPloidy", "--input", "counts.tsv",
+         "--model", "ploidy-model", "--output", "gcnv_case", "--output-prefix", "ploidy")
+
+
+def call_shard(java_memory_mb):
+    Path("gcnv_case").mkdir()
+    gatk(java_memory_mb, "GermlineCNVCaller", "--run-mode", "CASE", "--input", "counts.tsv",
+         "--contig-ploidy-calls", "ploidy-calls", "--model", "model",
+         "--output", "gcnv_case", "--output-prefix", "shard")
+
+
+def postprocess(java_memory_mb, sample, min_quality):
+    from prepare_gcnv_vcf import prepare
+
+    contigs = json.loads(Path("contigs.json").read_text())
+    output = Path("gcnv_case")
     output.mkdir()
-
-    def gatk(tool, *args, heap_mb=java_memory_mb):
-        command = ["gatk", "--java-options", f"-Xmx{heap_mb}m -XX:-UsePerfData", tool, *map(str, args)]
-        subprocess.run(command, check=True)
-
-    gatk("DetermineGermlineContigPloidy", "--input", counts,
-         "--model", ploidy_model, "--output", output, "--output-prefix", "ploidy",
-         heap_mb=ploidy_java_memory_mb or java_memory_mb)
-    ploidy_calls = output / "ploidy-calls"
-    calls = []
-    for index, model in enumerate(models):
-        prefix = f"shard{index:04d}"
-        gatk("GermlineCNVCaller", "--run-mode", "CASE", "--input", counts,
-             "--contig-ploidy-calls", ploidy_calls, "--model", model,
-             "--output", output, "--output-prefix", prefix)
-        calls.append(output / f"{prefix}-calls")
-    args = ["--contig-ploidy-calls", str(ploidy_calls), "--sample-index", "0",
-            "--sequence-dictionary", sequence_dictionary,
-            "--output-genotyped-intervals", str(output / "intervals.vcf"),
-            "--output-genotyped-segments", str(output / "segments.vcf"),
-            "--output-denoised-copy-ratios", str(output / "denoised_copy_ratios.tsv")]
-    for contig in allosomal_contigs.split(","):
+    args = ["--contig-ploidy-calls", "ploidy-calls", "--sample-index", "0",
+            "--sequence-dictionary", "model.dict",
+            "--output-genotyped-intervals", output / "intervals.vcf",
+            "--output-genotyped-segments", output / "segments.vcf",
+            "--output-denoised-copy-ratios", output / "denoised_copy_ratios.tsv"]
+    for contig in contigs["allosomes"].split(","):
         if contig.strip():
             args += ["--allosomal-contig", contig.strip()]
-    for model, call in zip(models, calls):
-        args += ["--model-shard-path", str(model), "--calls-shard-path", str(call)]
-    gatk("PostprocessGermlineCNVCalls", *args)
+    # Nextflow stages both lists with the same ordinal names after ordering by model index.
+    models = sorted(Path("models").iterdir())
+    if not models or [p.name for p in models] != sorted(p.name for p in Path("calls").iterdir()):
+        raise ValueError("Expected one call directory per model shard")
+    for model in models:
+        args += ["--model-shard-path", model, "--calls-shard-path", Path("calls") / model.name]
+    gatk(java_memory_mb, "PostprocessGermlineCNVCalls", *args)
+
+    vcf = "model.vcf" if "names" in contigs else "gatk.vcf"
+    prepare(output / "segments.vcf", vcf, sample, "gcnv.audit.tsv", min_quality,
+            "ploidy-calls/SAMPLE_0/contig_ploidy.tsv", contigs["allosomes"])
+    if "names" in contigs:
+        from olwgs_case import benchmark_vcf
+        benchmark_vcf(contigs["names"], contigs["reference"])
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--counts", required=True)
-    parser.add_argument("--ploidy-model", required=True)
-    parser.add_argument("--model-shards", nargs="+", required=True)
-    parser.add_argument("--output", required=True)
-    parser.add_argument("--allosomal-contigs", default="chrX,chrY")
-    parser.add_argument("--java-memory-mb", type=int, default=4096)
-    parser.add_argument("--ploidy-java-memory-mb", type=int)
-    parser.add_argument("--sequence-dictionary", required=True)
-    run_case(**vars(parser.parse_args()))
+    parser.add_argument("--java-memory-mb", type=int, required=True)
+    stages = parser.add_subparsers(dest="stage")
+    stages.required = True
+    counts = stages.add_parser("counts")
+    counts.add_argument("--olwgs", action="store_true")
+    counts.add_argument("--allosomal-contigs", default="chrX,chrY")
+    stages.add_parser("ploidy")
+    stages.add_parser("shard")
+    post = stages.add_parser("postprocess")
+    post.add_argument("--sample", required=True)
+    post.add_argument("--min-quality", type=float, required=True)
+    options = vars(parser.parse_args())
+    commands = {"counts": collect_counts, "ploidy": infer_ploidy, "shard": call_shard, "postprocess": postprocess}
+    stage = options.pop("stage")
+    commands[stage](**options)
 
 
 if __name__ == "__main__":

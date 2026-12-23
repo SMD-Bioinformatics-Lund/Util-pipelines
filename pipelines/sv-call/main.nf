@@ -12,7 +12,7 @@ include { SAWFISH_JOINTCALL } from '../../modules/local/sawfish_jointcall/main'
 include { MANTA } from '../../modules/local/manta/main'
 include { TIDDIT_REFERENCE } from '../../modules/local/tiddit_reference/main'
 include { TIDDIT } from '../../modules/local/tiddit/main'
-include { GATK_GCNV } from '../../modules/local/gatk_gcnv/main'
+include { GATK_GCNV } from '../../subworkflows/local/gatk_gcnv'
 include { SVDB_MERGE } from '../../modules/local/svdb_merge/main'
 include { VCF_SORT_INDEX as SORT_CALLER_VCF; VCF_SORT_INDEX as SORT_MERGED_VCF } from '../../modules/local/vcf_sort_index/main'
 
@@ -130,9 +130,8 @@ workflow {
     }
     if (run_gatk) {
         def gatk_dir = modules_dir.resolve('gatk_gcnv')
-        def scripts = ['run_gcnv_case.py', 'prepare_gcnv_vcf.py', 'olwgs_case.py'].collect { gatk_dir.resolve("bin/${it}") }
         def image = olwgs ? olwgs.image : new JsonSlurper().parse(gatk_dir.resolve('containers.json').toFile())['4.6.2.0']
-        GATK_GCNV(shortread, reference, channel.value(gcnv), channel.value(scripts),
+        GATK_GCNV(shortread, reference, gcnv, gatk_dir.resolve('bin'),
                   params.gcnv_allosomal_contigs, params.gcnv_min_quality, use_olwgs, image)
         raw_calls = raw_calls.mix(GATK_GCNV.out.vcf)
         gatk_segments = GATK_GCNV.out.segments

@@ -1,4 +1,4 @@
-"""Recount the four unrefined Truvari decision VCFs from util_pipelines."""
+"""Summarize Truvari bench and optional refine decisions by depth."""
 
 import csv
 import gzip
@@ -9,6 +9,7 @@ from collections import Counter, defaultdict
 
 
 OUTCOMES = ("TP-base", "TP-comp", "FP", "FN")
+REFINED_OUTCOMES = {"base": {b"TP": "TP-base", b"FN": "FN"}, "comp": {b"TP": "TP-comp", b"FP": "FP"}}
 SLIDE_BINS = (50, 300, 400, 1000, 5000)
 MIN_BP, MAX_BP = 50, 50000
 CALLERS = {"sawfish": "Sawfish", "sniffles2": "Sniffles2", "manta": "Manta",
@@ -59,19 +60,34 @@ def overlaps(index, chrom, start, end):
     return i >= 0 and ends[i] > start
 
 
-def decisions(directory, bins, tracks):
+def refined_outcome(path, side, fields):
+    # Truvari's final GA4GH files store the decision in the first sample's FORMAT/BD.
+    try:
+        index = fields[8].split(b":").index(b"BD")
+        return REFINED_OUTCOMES[side][fields[9].split(b":")[index]]
+    except (ValueError, KeyError, IndexError) as exc:
+        raise ValueError(f"Missing or invalid FORMAT/BD in {path}") from exc
+
+
+def decisions(directory, bins, tracks, refined=False):
     # Assign base and comparison decisions independently, as in TRUVARI_STRATIFY.
     counts = defaultdict(Counter)
     contigs = set()
-    for outcome in OUTCOMES:
-        path = directory / (outcome.lower() + ".vcf.gz")
+    for source in (REFINED_OUTCOMES if refined else OUTCOMES):
+        path = directory / (f"refine.{source}.vcf.gz" if refined else f"{source.lower()}.vcf.gz")
         with gzip.open(path, "rb") as vcf:
             for line in vcf:
                 if line.startswith(b"#"):
                     if tracks and line.startswith(CONTIG):
                         contigs.add(line[len(CONTIG):].split(b",", 1)[0].split(b">", 1)[0].decode())
                     continue
-                chrom, pos, _, ref, alt, _ = line.split(b"\t", 5)
+                if refined:
+                    fields = line.rstrip(b"\r\n").split(b"\t", 10)
+                    chrom, pos, _, ref, alt = fields[:5]
+                    outcome = refined_outcome(path, source, fields)
+                else:
+                    chrom, pos, _, ref, alt, _ = line.split(b"\t", 5)
+                    outcome = source
                 size = abs(len(ref) - len(alt))
                 if not (MIN_BP <= size <= MAX_BP and ALLELE.fullmatch(ref) and ALLELE.fullmatch(alt)):
                     raise ValueError(f"Unexpected allele in {path}. Expected resolved 50–50000 bp DEL/INS")
@@ -93,11 +109,28 @@ def decisions(directory, bins, tracks):
     for name, index in tracks.items():
         if not contigs.intersection(index):
             raise ValueError(f"BED {name} has no contigs in common with the decision VCF headers")
-    summary = json.loads((directory / "summary.json").read_text())
+    summary_path = directory / ("refine.variant_summary.json" if refined else "summary.json")
+    summary = json.loads(summary_path.read_text())
     totals = counts[("ALL", "ALL"), "ALL", None]
     if any(totals[key] != summary[key] for key in OUTCOMES):
-        raise ValueError(f"Decision counts disagree with {directory / 'summary.json'}")
+        raise ValueError(f"Decision counts disagree with {summary_path}")
     return counts
+
+
+def callset_counts(run, callsets, bins, tracks, refine):
+    for entry in callsets:
+        directory = run / "benchmark" / "callsets" / entry["caller"] / entry["label"] / "benchmark"
+        yield entry, "bench", decisions(directory, bins, tracks)
+        if not refine:
+            continue
+        if (directory / "refine.variant_summary.json").is_file():
+            yield entry, "refine", decisions(directory, bins, tracks, refined=True)
+            continue
+        # A requested refinement can legitimately produce no second set of decisions.
+        assessment = directory.parent / "assessment.json"
+        status = json.loads(assessment.read_text()).get("refinement") if assessment.is_file() else None
+        if status not in ("no_candidate_regions", "no_refinable_regions"):
+            raise ValueError(f"Missing refined results in {directory}. Check that the run used --refine")
 
 
 def rates(counts):
@@ -112,7 +145,7 @@ def rates(counts):
                 precision=precision, recall=recall, f1=f1)
 
 
-def reports(run, outdir, bins, tracks):
+def reports(run, outdir, bins, tracks, refine=False):
     """Write the two notebook tables and a separate table of region contrasts."""
     with (run / "callsets.csv").open() as stream:
         callsets = list(csv.DictReader(stream))
@@ -125,15 +158,15 @@ def reports(run, outdir, bins, tracks):
         ranges.append((i, lo, hi))
 
     tables = defaultdict(list)
-    for entry in callsets:
+    for entry, stage, counts in callset_counts(run, callsets, bins, tracks, refine):
         caller = entry["caller"]
-        directory = run / "benchmark" / "callsets" / caller / entry["label"] / "benchmark"
-        counts = decisions(directory, bins, tracks)
         # Early wrapper manifests only recorded technology.
         library = entry.get("library") or ("HiFi" if entry["technology"] == "hifi" else "Short reads")
         meta = dict(series="depth", library=library,
                     depth_x=entry["depth_x"], callers=" + ".join(CALLERS[c] for c in entry["sources"].split(",")),
                     method=MERGES.get(caller, "Single"))
+        if refine:
+            meta["stage"] = stage
         for group in groups:
             for i, lo, hi in ranges:
                 table = "metrics" if i is None else "length_groups"

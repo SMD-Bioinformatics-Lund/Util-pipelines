@@ -49,6 +49,8 @@ def arguments():
         group.add_argument(f"--{key}-merge", choices=("none", *MERGES, "both"),
                            help="Default svdb for multiple callers, none for a single caller")
     parser.add_argument("--merged-only", action="store_true", help="Skip individual benchmarks")
+    parser.add_argument("--refine", action="store_true",
+                        help="Run Truvari refinement and report bench and refine scores where available")
     group = parser.add_argument_group("OLWGS WGS gCNV references")
     group.add_argument("--sr-platform", choices=olwgs.PLATFORMS, type=str.lower,
                        help="Select OLWGS models for NovaSeq 6000 (illumina) or NovaSeq X (illuminax)")
@@ -61,7 +63,7 @@ def arguments():
     group.add_argument("--gene-bed", action="append", default=[], metavar="NAME=PATH",
                        help="Add inside/outside scores for a BED track. Repeat for more tracks")
     group.add_argument("--report-only", type=Path, metavar="RUN",
-                       help="Read completed wrapper results and write tables to a fresh --outdir")
+                       help="Rebuild tables from a saved run. Add --refine to include saved refined scores")
     group = parser.add_argument_group(
         "Execution",
         "SV calling keeps Nextflow's queue size by default. To cap queued and running Slurm tasks at six, "
@@ -315,7 +317,8 @@ def benchmark(args, inputs):
     truth = {}
     if args.truth_vcf:
         truth = dict(truth_vcf=args.truth_vcf.absolute(), truth_bed=args.truth_bed.absolute())
-    nextflow(args, "benchmark", "sv-benchmark", sheet, plots="false", refine="false", **truth)
+    nextflow(args, "benchmark", "sv-benchmark", sheet, plots="false",
+             refine="true" if args.refine else "false", **truth)
 
 
 def start_run(args, inputs):
@@ -417,12 +420,14 @@ def main():
         benchmark(args, inputs)
     if args.dry_run:
         print(f"\nReport from {run} to {args.outdir} by depth and ALL/DEL/INS")
+        if args.refine:
+            print("Include bench and refine stages where available")
         if bins:
             print("Length bin starts (bp):", *bins)
         if tracks:
             print("Inside and outside:", *args.gene_bed)
     else:
-        reports(run, args.outdir, bins, tracks)
+        reports(run, args.outdir, bins, tracks, refine=args.refine)
 
 
 if __name__ == "__main__":

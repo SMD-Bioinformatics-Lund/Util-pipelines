@@ -51,6 +51,24 @@ class BenchmarkTest(unittest.TestCase):
         self.assertIn("--method both --priority sniffles2,sawfish", plan)
         self.assertIn("--depths 20,25 --seeds 37", plan)
         self.assertEqual(plan.count("[benchmark]"), 1)
+        self.assertIn("--plots false --refine false", plan)
+        self.assertFalse(self.output.exists())
+
+    def test_refine_only_applies_to_benchmark(self):
+        sheet = self.root / "bams.csv"
+        run.write_csv(sheet, [dict(sample="HG002", label=f"{kind}_{depth}x", type=kind,
+                                   bam=f"{kind}_{depth}.bam", sex="M")
+                              for kind in ("lr", "sr", "lrhmw") for depth in (20, 25, 30)])
+        plan = self.cli("--samplesheet", sheet, "--types", "lr,sr,lrhmw", "--depths", "20,25,30",
+                        "--sr-platform", "illuminax", "--lr-callers", "sawfish,sniffles2",
+                        "--sr-callers", "manta,tiddit,gatk", "--lr-merge", "svdb",
+                        "--sr-merge", "svdb", "--refine", "--dry-run")
+        commands = [line for line in plan.splitlines() if "nextflow run" in line]
+        self.assertEqual([cmd.split()[0] for cmd in commands],
+                         ["[lr/calls]", "[lr/merge]", "[sr/calls]", "[sr/merge]", "[benchmark]"])
+        self.assertIn("--plots false --refine true", commands[-1])
+        self.assertEqual(plan.count("--refine"), 1)
+        self.assertNotIn("-resume", plan)
         self.assertFalse(self.output.exists())
 
     @unittest.skipUnless(shutil.which("nextflow"), "Needs Nextflow to resolve the shared reference config")
@@ -231,6 +249,7 @@ module() {
             stream.write("chr1\t100\t101\nchr1\t100\t101\n")
         self.cli("--report-only", self.root, "--gene-bed", f"exons={bed}", "--length-bins", "50,300")
         total, deletion, insertion = tsv(self.output / "metrics.tsv")
+        self.assertNotIn("stage", total)
         self.assertEqual(total["f1"], "0.5")
         self.assertEqual((deletion["precision"], deletion["recall"], deletion["f1"]), ("0.0", "", ""))
         self.assertEqual(insertion["recall"], "0.5")
@@ -243,6 +262,59 @@ module() {
         summary.write_text(json.dumps(dict.fromkeys(records, 0)))
         with self.assertRaisesRegex(ValueError, "disagree"):
             metrics.decisions(folder, (), {})
+
+    def test_refined_depth_reports(self):
+        folder = self.root / "benchmark/callsets/sawfish/lr/benchmark"
+        folder.mkdir(parents=True)
+        run.write_csv(self.root / "callsets.csv", [dict(label="lr", technology="hifi", caller="sawfish",
+                      sources="sawfish", depth_x=20, achieved_depth_x="", seed="")])
+        header = "##contig=<ID=chr1,length=10000>\n"
+        deletion = f"chr1\t101\t.\t{'A' * 51}\tA\t.\tPASS\t."
+        insertion = f"chr1\t701\t.\tA\t{'A' * 301}\t.\tPASS\t."
+        # Refinement rescues the deletion. The other FP and FN stay unmatched.
+        for outcome in metrics.OUTCOMES:
+            with gzip.open(folder / f"{outcome.lower()}.vcf.gz", "wt") as vcf:
+                vcf.write(header)
+                if outcome in ("FP", "FN"):
+                    vcf.write(f"{deletion}\n{insertion}\n")
+        (folder / "summary.json").write_text(json.dumps({"TP-base": 0, "TP-comp": 0, "FP": 2, "FN": 2}))
+        for side, unmatched in (("base", "FN"), ("comp", "FP")):
+            with gzip.open(folder / f"refine.{side}.vcf.gz", "wt") as vcf:
+                vcf.write(header)
+                vcf.write(f"{deletion}\tGT:BD:BK\t0/1:TP:gm\n")
+                vcf.write(f"{insertion}\tGT:BK:BD\t0/1:.:{unmatched}\n")
+        summary = folder / "refine.variant_summary.json"
+        summary.write_text(json.dumps(dict.fromkeys(metrics.OUTCOMES, 1)))
+        bed = self.root / "genes.bed"
+        bed.write_text("chr1\t100\t151\n")
+        self.cli("--report-only", self.root, "--refine", "--length-bins", "50,300", "--gene-bed", f"genes={bed}")
+        for table in ("metrics", "length_groups", "regions"):
+            rows = tsv(self.output / f"{table}.tsv")
+            deletions = {r["stage"]: r["f1"] for r in rows if r["svtype"] == "DEL"
+                         and r["min_bp"] == "50" and r.get("overlap", "inside") == "inside"}
+            self.assertEqual(deletions, {"bench": "0", "refine": "1.0"})
+        totals = [r for r in tsv(self.output / "metrics.tsv") if r["svtype"] == "ALL"]
+        self.assertEqual([(r["stage"], r["f1"]) for r in totals], [("bench", "0"), ("refine", "0.5")])
+        summary.write_text(json.dumps(dict.fromkeys(metrics.OUTCOMES, 0)))
+        with self.assertRaisesRegex(ValueError, "disagree.*refine.variant_summary"):
+            metrics.decisions(folder, (), {}, refined=True)
+
+    def test_no_refinable_regions(self):
+        folder = self.root / "benchmark/callsets/sawfish/lr/benchmark"
+        folder.mkdir(parents=True)
+        run.write_csv(self.root / "callsets.csv", [dict(label="lr", technology="hifi", caller="sawfish",
+                      sources="sawfish", depth_x=20, achieved_depth_x="", seed="")])
+        for outcome in metrics.OUTCOMES:
+            with gzip.open(folder / f"{outcome.lower()}.vcf.gz", "wt") as vcf:
+                vcf.write("##contig=<ID=chr1,length=10000>\n")
+        (folder / "summary.json").write_text(json.dumps(dict.fromkeys(metrics.OUTCOMES, 0)))
+        assessment = folder.parent / "assessment.json"
+        assessment.write_text('{"refinement":"no_candidate_regions"}')
+        self.cli("--report-only", self.root, "--refine")
+        self.assertEqual([r["stage"] for r in tsv(self.output / "metrics.tsv")], ["bench"] * 3)
+        assessment.write_text('{"refinement":"not_requested"}')
+        with self.assertRaisesRegex(ValueError, "Missing refined results"):
+            metrics.reports(self.root, self.output, (), {}, refine=True)
 
     @unittest.skipUnless((ARCHIVE / "callsets/svdb/HG002_20x_seed37_lr/benchmark/summary.json").is_file()
                          and (EXPECTED / "length_groups.tsv").is_file(),

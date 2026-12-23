@@ -3,10 +3,8 @@
 Run only in a dedicated Nextflow task directory. All inputs are read-only.
 """
 
-import argparse
 import gzip
 from pathlib import Path
-import subprocess
 
 
 def sequences(lines):
@@ -104,10 +102,7 @@ def benchmark_vcf(names, reference):
                 out.write(translated(name, names) + "\t" + rest)
 
 
-def main(sample, min_quality, java_memory_mb, ploidy_java_memory_mb):
-    from run_gcnv_case import run_case
-    from prepare_gcnv_vcf import prepare
-
+def counting_reference():
     dictionary = Path("model.dict").read_text().splitlines()
     model = sequences(dictionary)
     with open("reference.fa.fai") as stream:
@@ -118,22 +113,4 @@ def main(sample, min_quality, java_memory_mb, ploidy_java_memory_mb):
     Path("reference.dict").write_text(header)
     used = counting_intervals(model, names, header)
     allosomes = ",".join(name for name in ("X", "Y", "chrX", "chrY") if name in used)
-    subprocess.run(["gatk", "--java-options", f"-Xmx{ploidy_java_memory_mb}m -XX:-UsePerfData", "CollectReadCounts",
-                    "-I", "reads.bam", "-R", "reference.fa", "-L", "counting.interval_list",
-                    "--interval-merging-rule", "OVERLAPPING_ONLY", "--format", "TSV",
-                    "-O", "bam.counts.tsv"], check=True)
-    model_counts(names, dictionary)
-    run_case("counts.tsv", "ploidy-model", sorted(Path("models").iterdir()), "model.dict",
-             "gcnv_case", allosomes, java_memory_mb, ploidy_java_memory_mb)
-    prepare("gcnv_case/segments.vcf", "model.vcf", sample, "gcnv.audit.tsv", min_quality,
-            "gcnv_case/ploidy-calls/SAMPLE_0/contig_ploidy.tsv", allosomes)
-    benchmark_vcf(names, reference)
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sample", required=True)
-    parser.add_argument("--min-quality", type=float, default=0)
-    parser.add_argument("--java-memory-mb", type=int, required=True)
-    parser.add_argument("--ploidy-java-memory-mb", type=int, required=True)
-    main(**vars(parser.parse_args()))
+    return dictionary, dict(names=names, reference=reference, allosomes=allosomes)
